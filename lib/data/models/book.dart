@@ -15,6 +15,21 @@ enum BookFormat {
 
 @immutable
 class Book {
+  static const _monthNames = [
+    'January',
+    'February',
+    'March',
+    'April',
+    'May',
+    'June',
+    'July',
+    'August',
+    'September',
+    'October',
+    'November',
+    'December',
+  ];
+
   const Book({
     required this.id,
     required this.title,
@@ -32,6 +47,14 @@ class Book {
   final Uri? coverUrl;
 
   BookFormat get format => BookFormat.fromPath(fileUrl.path);
+
+  DateTime? get addedDate => DateTime.tryParse(added);
+
+  String get formattedAdded {
+    final date = addedDate;
+    if (date == null) return added;
+    return '${_monthNames[date.month - 1]} ${date.day}, ${date.year}';
+  }
 
   /// Builds a [Book], resolving relative `cover` / `file` paths against
   /// [baseUri]. Throws [FormatException] for malformed entries.

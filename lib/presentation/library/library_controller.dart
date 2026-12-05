@@ -42,6 +42,12 @@ class LibraryController extends SafeChangeNotifier {
           book.title.toLowerCase().contains(query) ||
           book.author.toLowerCase().contains(query);
     }).toList();
+    final addedDates = {
+      for (final book in _items)
+        if (_sortOrder == LibrarySortOrder.newestFirst ||
+            _sortOrder == LibrarySortOrder.oldestFirst)
+          book.id: book.addedDate,
+    };
     final originalOrder = {
       for (var index = 0; index < _items.length; index++)
         _items[index].id: index,
@@ -49,13 +55,13 @@ class LibraryController extends SafeChangeNotifier {
     filtered.sort((a, b) {
       final comparison = switch (_sortOrder) {
         LibrarySortOrder.newestFirst => _compareDates(
-          _addedDate(a),
-          _addedDate(b),
+          addedDates[a.id],
+          addedDates[b.id],
           descending: true,
         ),
         LibrarySortOrder.oldestFirst => _compareDates(
-          _addedDate(a),
-          _addedDate(b),
+          addedDates[a.id],
+          addedDates[b.id],
         ),
         LibrarySortOrder.author => _compareText(a.author, b.author),
         LibrarySortOrder.title => _compareText(a.title, b.title),
@@ -137,38 +143,6 @@ class LibraryController extends SafeChangeNotifier {
       if (progress != null) map[book.id] = progress;
     }
     _progressById = map;
-  }
-
-  DateTime? _addedDate(Book book) {
-    final value = book.added.trim();
-    final isoDate = DateTime.tryParse(value);
-    if (isoDate != null) return isoDate;
-
-    final match = RegExp(r'^([A-Za-z]+)\s+(\d{1,2}),\s*(\d{4})$')
-        .firstMatch(value);
-    if (match == null) return null;
-
-    const months = {
-      'january': 1,
-      'february': 2,
-      'march': 3,
-      'april': 4,
-      'may': 5,
-      'june': 6,
-      'july': 7,
-      'august': 8,
-      'september': 9,
-      'october': 10,
-      'november': 11,
-      'december': 12,
-    };
-    final month = months[match.group(1)!.toLowerCase()];
-    if (month == null) return null;
-    return DateTime(
-      int.parse(match.group(3)!),
-      month,
-      int.parse(match.group(2)!),
-    );
   }
 
   int _compareDates(DateTime? a, DateTime? b, {bool descending = false}) {

@@ -16,9 +16,11 @@ class LibraryPage extends StatefulWidget {
 }
 
 class _LibraryPageState extends State<LibraryPage> {
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   late final LibraryController _controller;
   final TextEditingController _searchController = TextEditingController();
   bool _isSearching = false;
+  Future<int>? _storageUsage;
 
   @override
   void initState() {
@@ -56,11 +58,63 @@ class _LibraryPageState extends State<LibraryPage> {
     if (mounted) _controller.refreshProgress();
   }
 
+  void _refreshStorageUsage() {
+    setState(() => _storageUsage = widget.dependencies.files.getStorageUsage());
+  }
+
+  Future<void> _confirmRemoveDownloads() async {
+    final shouldRemove = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        icon: const Icon(Icons.delete_outline_rounded),
+        title: const Text('Remove downloads?'),
+        content: const Text(
+          'Downloaded books will be removed from this device. You can '
+          'download them again by opening a book.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Remove downloads'),
+          ),
+        ],
+      ),
+    );
+    if (shouldRemove != true || !mounted) return;
+
+    try {
+      final removedFiles = await widget.dependencies.files.removeDownloads();
+      if (!mounted) return;
+      _refreshStorageUsage();
+      _scaffoldKey.currentState?.closeDrawer();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            removedFiles == 0
+                ? 'There were no downloads to remove.'
+                : 'Downloaded books removed.',
+          ),
+        ),
+      );
+    } on Object catch (error) {
+      if (!mounted) return;
+      _refreshStorageUsage();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not remove downloads: $error')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: _controller,
       builder: (context, _) => Scaffold(
+        key: _scaffoldKey,
         appBar: AppBar(
           title: _isSearching
               ? TextField(
@@ -101,12 +155,94 @@ class _LibraryPageState extends State<LibraryPage> {
             ),
           ],
         ),
+        drawer: _buildDrawer(),
+        onDrawerChanged: (isOpened) {
+          if (isOpened) _refreshStorageUsage();
+        },
         body: RefreshIndicator(
           onRefresh: _controller.load,
           child: _buildContent(context),
         ),
       ),
     );
+  }
+
+  Widget _buildDrawer() {
+    final scheme = Theme.of(context).colorScheme;
+    return Drawer(
+      child: SafeArea(
+        child: ListView(
+          padding: EdgeInsets.zero,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 24, 16, 20),
+              child: Row(
+                children: [
+                  Icon(Icons.auto_stories_rounded, color: scheme.primary),
+                  const SizedBox(width: 12),
+                  Text(
+                    'Library options',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Card(
+                child: ListTile(
+                  leading: Icon(Icons.storage_rounded, color: scheme.primary),
+                  title: const Text('Storage used'),
+                  subtitle: _buildStorageUsage(),
+                  trailing: IconButton(
+                    tooltip: 'Refresh storage usage',
+                    onPressed: _refreshStorageUsage,
+                    icon: const Icon(Icons.refresh_rounded),
+                  ),
+                ),
+              ),
+            ),
+            const Divider(height: 24),
+            ListTile(
+              leading: Icon(Icons.delete_outline_rounded, color: scheme.error),
+              title: const Text('Remove downloads'),
+              subtitle: const Text('Free up space on this device'),
+              onTap: _confirmRemoveDownloads,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStorageUsage() {
+    final future = _storageUsage;
+    if (future == null) return const Text('Open to check storage');
+
+    return FutureBuilder<int>(
+      future: future,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return const Text('Could not read storage usage');
+        }
+        if (!snapshot.hasData) {
+          return const LinearProgressIndicator();
+        }
+        return Text('${_formatStorage(snapshot.data!)} is used');
+      },
+    );
+  }
+
+  String _formatStorage(int bytes) {
+    if (bytes < 1024) return '$bytes B';
+    const units = ['KB', 'MB', 'GB', 'TB'];
+    var size = bytes.toDouble();
+    var unitIndex = -1;
+    do {
+      size /= 1024;
+      unitIndex++;
+    } while (size >= 1024 && unitIndex < units.length - 1);
+    return '${size.toStringAsFixed(1)} ${units[unitIndex]}';
   }
 
   Widget _buildContent(BuildContext context) {
@@ -144,7 +280,12 @@ class _LibraryPageState extends State<LibraryPage> {
           )
         else
           SliverPadding(
-            padding: const EdgeInsets.all(16),
+            padding: EdgeInsets.fromLTRB(
+              16,
+              16,
+              16,
+              16 + MediaQuery.paddingOf(context).bottom,
+            ),
             sliver: SliverGrid.builder(
               gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
                 maxCrossAxisExtent: 200,

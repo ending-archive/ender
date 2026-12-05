@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
@@ -28,6 +29,7 @@ class ReaderPage extends StatefulWidget {
 class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   static const double _epsilon = 0.0001;
   static const double _maxContentWidth = 720;
+  static const Duration _appBarAnimationDuration = Duration(milliseconds: 220);
 
   late final ReaderController _controller;
   late final SettingsController _settings;
@@ -35,6 +37,12 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   final ItemScrollController _scrollController = ItemScrollController();
   final ItemPositionsListener _positionsListener =
       ItemPositionsListener.create();
+
+  bool _isAppBarVisible = true;
+  int? _activeTapPointer;
+  Offset? _tapStartPosition;
+  Duration? _tapStartTime;
+  bool _tapMoved = false;
 
   /// While true, position updates are ignored so a half-restored viewport can
   /// never overwrite the saved position.
@@ -193,6 +201,49 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
 
   void _openSettings() => showReaderSettingsSheet(context, _settings);
 
+  // Raw pointer events avoid competing with SelectionArea's gesture recognizers.
+  void _onReaderPointerDown(PointerDownEvent event) {
+    if (event.buttons != kPrimaryButton) return;
+    if (_activeTapPointer != null) {
+      _tapMoved = true;
+      return;
+    }
+
+    _activeTapPointer = event.pointer;
+    _tapStartPosition = event.position;
+    _tapStartTime = event.timeStamp;
+    _tapMoved = false;
+  }
+
+  void _onReaderPointerMove(PointerMoveEvent event) {
+    if (event.pointer != _activeTapPointer) return;
+    if ((event.position - _tapStartPosition!).distance > kTouchSlop) {
+      _tapMoved = true;
+    }
+  }
+
+  void _onReaderPointerUp(PointerUpEvent event) {
+    if (event.pointer != _activeTapPointer) return;
+
+    final isTap =
+        !_tapMoved && event.timeStamp - _tapStartTime! < kLongPressTimeout;
+    _resetReaderPointer();
+    if (isTap && mounted) {
+      setState(() => _isAppBarVisible = !_isAppBarVisible);
+    }
+  }
+
+  void _onReaderPointerCancel(PointerCancelEvent event) {
+    if (event.pointer == _activeTapPointer) _resetReaderPointer();
+  }
+
+  void _resetReaderPointer() {
+    _activeTapPointer = null;
+    _tapStartPosition = null;
+    _tapStartTime = null;
+    _tapMoved = false;
+  }
+
   // -- UI -------------------------------------------------------------------
 
   @override
@@ -203,10 +254,42 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
         final settings = _settings.settings;
         final palette = ReaderPalette.of(settings.theme);
 
-        return Scaffold(
-          backgroundColor: palette.background,
-          appBar: _buildAppBar(palette),
-          body: _buildBody(palette, settings),
+        final overlayStyle = palette.isDark
+            ? SystemUiOverlayStyle.light
+            : SystemUiOverlayStyle.dark;
+
+        return AnnotatedRegion<SystemUiOverlayStyle>(
+          value: overlayStyle,
+          child: Scaffold(
+            backgroundColor: palette.background,
+            body: Stack(
+              children: [
+                Positioned.fill(child: _buildBody(palette, settings)),
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: IgnorePointer(
+                    ignoring: !_isAppBarVisible,
+                    child: AnimatedSlide(
+                      offset: _isAppBarVisible
+                          ? Offset.zero
+                          : const Offset(0, -1),
+                      duration: _appBarAnimationDuration,
+                      curve: Curves.easeInOut,
+                      child: SafeArea(
+                        bottom: false,
+                        child: SizedBox(
+                          height: kToolbarHeight,
+                          child: _buildAppBar(palette),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
         );
       },
     );
@@ -265,18 +348,34 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
 
         return Column(
           children: [
+            AnimatedContainer(
+              duration: _appBarAnimationDuration,
+              curve: Curves.easeInOut,
+              height:
+                  MediaQuery.paddingOf(context).top +
+                  (_isAppBarVisible ? kToolbarHeight : 0),
+            ),
             Expanded(
               child: Center(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: _maxContentWidth),
-                  child: ScrollablePositionedList.builder(
-                    itemCount: parsed.blocks.length,
-                    itemScrollController: _scrollController,
-                    itemPositionsListener: _positionsListener,
-                    initialScrollIndex:
-                        _controller.initialAnchor?.blockIndex ?? 0,
-                    itemBuilder: (context, index) =>
-                        _buildItem(parsed, index, settings, palette),
+                  child: Listener(
+                    behavior: HitTestBehavior.translucent,
+                    onPointerDown: _onReaderPointerDown,
+                    onPointerMove: _onReaderPointerMove,
+                    onPointerUp: _onReaderPointerUp,
+                    onPointerCancel: _onReaderPointerCancel,
+                    child: SelectionArea(
+                      child: ScrollablePositionedList.builder(
+                        itemCount: parsed.blocks.length,
+                        itemScrollController: _scrollController,
+                        itemPositionsListener: _positionsListener,
+                        initialScrollIndex:
+                            _controller.initialAnchor?.blockIndex ?? 0,
+                        itemBuilder: (context, index) =>
+                            _buildItem(parsed, index, settings, palette),
+                      ),
+                    ),
                   ),
                 ),
               ),

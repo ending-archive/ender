@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../data/models/book.dart';
@@ -105,7 +106,7 @@ class BookCard extends StatelessWidget {
                   if (book.added.isNotEmpty) ...[
                     const SizedBox(height: 3),
                     Text(
-                      book.added,
+                      book.formattedAdded,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.labelSmall?.copyWith(
@@ -140,14 +141,13 @@ class _Cover extends StatelessWidget {
     final uri = url;
     if (uri == null) return const _CoverPlaceholder();
 
-    return Image.network(
-      uri.toString(),
+    return CachedNetworkImage(
+      imageUrl: uri.toString(),
       fit: BoxFit.cover,
       width: double.infinity,
-      cacheWidth: 400,
-      loadingBuilder: (context, child, loading) =>
-          loading == null ? child : const _CoverPlaceholder(),
-      errorBuilder: (context, error, stack) => const _CoverPlaceholder(),
+      memCacheWidth: 400,
+      placeholder: (context, url) => const _CoverPlaceholder(),
+      errorWidget: (context, url, error) => const _CoverPlaceholder(),
     );
   }
 }

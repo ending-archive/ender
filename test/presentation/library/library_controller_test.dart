@@ -43,21 +43,21 @@ void main() {
             'id': 1,
             'title': 'The Zebra',
             'author': 'Zed',
-            'added': 'January 1, 2024',
+            'added': '2024-01-01',
             'file': 'one.epub',
           },
           {
             'id': 2,
             'title': 'A Star',
             'author': 'Alpha',
-            'added': 'June 1, 2024',
+            'added': '2024-06-01',
             'file': 'two.epub',
           },
           {
             'id': 3,
             'title': 'The Apple',
             'author': 'Alpha',
-            'added': 'December 1, 2024',
+            'added': '2024-12-01',
             'file': 'three.epub',
           },
         ]),
@@ -82,6 +82,7 @@ void main() {
 
   test('sorts newest first by default and supports oldest first', () {
     expect(_ids(controller), [3, 2, 1]);
+    expect(controller.books.first.formattedAdded, 'December 1, 2024');
 
     controller.setSortOrder(LibrarySortOrder.oldestFirst);
 

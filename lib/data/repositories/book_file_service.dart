@@ -39,6 +39,35 @@ class BookFileService {
     if (await file.exists()) await file.delete();
   }
 
+  /// Returns the total size of completed downloads in bytes.
+  Future<int> getStorageUsage() async {
+    final directory = await _booksDirectory();
+    if (!await directory.exists()) return 0;
+
+    var totalBytes = 0;
+    await for (final entity in directory.list(followLinks: false)) {
+      if (entity is File && !entity.path.endsWith('.part')) {
+        totalBytes += await entity.length();
+      }
+    }
+    return totalBytes;
+  }
+
+  /// Removes cached download files and returns the number of files removed.
+  Future<int> removeDownloads() async {
+    final directory = await _booksDirectory();
+    if (!await directory.exists()) return 0;
+
+    var removedFiles = 0;
+    await for (final entity in directory.list(followLinks: false)) {
+      if (entity is File || entity is Link) {
+        await entity.delete();
+        removedFiles++;
+      }
+    }
+    return removedFiles;
+  }
+
   Future<Uint8List> _download(Uri url) async {
     try {
       final response = await _client
@@ -64,14 +93,19 @@ class BookFileService {
   }
 
   Future<File> _localFile(Book book) async {
-    final root = await getApplicationSupportDirectory();
-    final directory = Directory('${root.path}/books');
-    await directory.create(recursive: true);
+    final directory = await _booksDirectory(create: true);
 
     final name = book.fileUrl.pathSegments.isEmpty
         ? 'book'
         : book.fileUrl.pathSegments.last;
     final safeName = name.replaceAll(RegExp(r'[^\w.\-]'), '_');
     return File('${directory.path}/${book.id}_$safeName');
+  }
+
+  Future<Directory> _booksDirectory({bool create = false}) async {
+    final root = await getApplicationSupportDirectory();
+    final directory = Directory('${root.path}/books');
+    if (create) await directory.create(recursive: true);
+    return directory;
   }
 }

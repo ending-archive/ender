@@ -40,7 +40,11 @@ class BookRepository {
       }
       final body = utf8.decode(response.bodyBytes);
       final books = _parse(body);
-      await _prefs.setString(_cacheKey, body);
+      try {
+        await _prefs.setString(_cacheKey, body);
+      } on Object {
+        // Caching is best-effort; fresh data is still valid.
+      }
       return CatalogResult(books, fromCache: false);
     } on Object catch (error) {
       final cached = _readCache();
