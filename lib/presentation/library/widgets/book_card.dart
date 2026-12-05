@@ -10,11 +10,17 @@ class BookCard extends StatelessWidget {
     required this.book,
     required this.progress,
     required this.onTap,
+    required this.isDownloaded,
+    required this.isDownloading,
+    required this.onDownload,
   });
 
   final Book book;
   final ReadingProgress? progress;
   final VoidCallback onTap;
+  final bool? isDownloaded;
+  final bool isDownloading;
+  final VoidCallback onDownload;
 
   @override
   Widget build(BuildContext context) {
@@ -78,6 +84,15 @@ class BookCard extends StatelessWidget {
                 ),
               ),
             Positioned(
+              top: 6,
+              right: 6,
+              child: _DownloadControl(
+                isDownloaded: isDownloaded,
+                isDownloading: isDownloading,
+                onDownload: onDownload,
+              ),
+            ),
+            Positioned(
               left: 12,
               right: 12,
               bottom: 12,
@@ -127,6 +142,68 @@ class BookCard extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _DownloadControl extends StatelessWidget {
+  const _DownloadControl({
+    required this.isDownloaded,
+    required this.isDownloading,
+    required this.onDownload,
+  });
+
+  final bool? isDownloaded;
+  final bool isDownloading;
+  final VoidCallback onDownload;
+
+  @override
+  Widget build(BuildContext context) {
+    if (isDownloading || isDownloaded == null) {
+      return Semantics(
+        label: isDownloading ? 'Downloading book' : 'Checking download status',
+        child: const SizedBox(
+          width: 40,
+          height: 40,
+          child: Center(
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              constraints: BoxConstraints.tightFor(width: 20, height: 20),
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (isDownloaded!) {
+      return Tooltip(
+        message: 'Downloaded',
+        child: DecoratedBox(
+          decoration: const BoxDecoration(
+            color: Colors.black54,
+            shape: BoxShape.circle,
+          ),
+          child: const SizedBox(
+            width: 40,
+            height: 40,
+            child: Icon(
+              Icons.download_done_rounded,
+              color: Colors.white,
+              size: 20,
+            ),
+          ),
+        ),
+      );
+    }
+
+    return IconButton(
+      tooltip: 'Download book',
+      onPressed: onDownload,
+      style: IconButton.styleFrom(
+        backgroundColor: Colors.black54,
+        foregroundColor: Colors.white,
+      ),
+      icon: const Icon(Icons.download_rounded),
     );
   }
 }

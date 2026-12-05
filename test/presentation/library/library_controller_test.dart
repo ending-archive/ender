@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:ender/data/models/reading_progress.dart';
 import 'package:ender/data/repositories/book_repository.dart';
+import 'package:ender/data/repositories/library_preferences_repository.dart';
 import 'package:ender/data/repositories/progress_repository.dart';
 import 'package:ender/presentation/library/library_controller.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,12 +13,15 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   late LibraryController controller;
   late ProgressRepository progress;
+  late LibraryPreferencesRepository preferences;
+  late SharedPreferences sharedPreferences;
   late MockClient client;
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
-    final preferences = await SharedPreferences.getInstance();
-    progress = ProgressRepository(preferences);
+    sharedPreferences = await SharedPreferences.getInstance();
+    preferences = LibraryPreferencesRepository(sharedPreferences);
+    progress = ProgressRepository(sharedPreferences);
     await progress.save(
       1,
       ReadingProgress(
@@ -67,10 +71,11 @@ void main() {
     controller = LibraryController(
       books: BookRepository(
         client: client,
-        prefs: preferences,
+        prefs: sharedPreferences,
         catalogUrl: Uri.parse('https://example.com/books.json'),
       ),
       progress: progress,
+      preferences: preferences,
     );
     await controller.load();
   });
@@ -80,32 +85,51 @@ void main() {
     client.close();
   });
 
-  test('sorts newest first by default and supports oldest first', () {
+  test('sorts newest first by default and supports oldest first', () async {
     expect(_ids(controller), [3, 2, 1]);
     expect(controller.books.first.formattedAdded, 'December 1, 2024');
 
-    controller.setSortOrder(LibrarySortOrder.oldestFirst);
+    await controller.setSortOrder(LibrarySortOrder.oldestFirst);
 
     expect(_ids(controller), [1, 2, 3]);
   });
 
-  test('sorts alphabetically by author and title', () {
-    controller.setSortOrder(LibrarySortOrder.author);
+  test('sorts alphabetically by author and title', () async {
+    await controller.setSortOrder(LibrarySortOrder.author);
     expect(_ids(controller), [2, 3, 1]);
 
-    controller.setSortOrder(LibrarySortOrder.title);
+    await controller.setSortOrder(LibrarySortOrder.title);
     expect(_ids(controller), [2, 3, 1]);
   });
 
-  test('sorts most recently read first and searches title and author', () {
-    controller.setSortOrder(LibrarySortOrder.lastRead);
-    expect(_ids(controller), [1, 3, 2]);
+  test(
+    'sorts most recently read first and searches title and author',
+    () async {
+      await controller.setSortOrder(LibrarySortOrder.lastRead);
+      expect(_ids(controller), [1, 3, 2]);
 
-    controller.setSearchQuery('alpha');
-    expect(_ids(controller), [3, 2]);
+      controller.setSearchQuery('alpha');
+      expect(_ids(controller), [3, 2]);
 
-    controller.setSearchQuery('zEbRa');
-    expect(_ids(controller), [1]);
+      controller.setSearchQuery('zEbRa');
+      expect(_ids(controller), [1]);
+    },
+  );
+
+  test('restores the saved sort order', () async {
+    await controller.setSortOrder(LibrarySortOrder.author);
+    final restored = LibraryController(
+      books: BookRepository(
+        client: client,
+        prefs: sharedPreferences,
+        catalogUrl: Uri.parse('https://example.com/books.json'),
+      ),
+      progress: progress,
+      preferences: preferences,
+    );
+
+    expect(restored.sortOrder, LibrarySortOrder.author);
+    restored.dispose();
   });
 }
 

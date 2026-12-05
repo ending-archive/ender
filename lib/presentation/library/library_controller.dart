@@ -3,6 +3,7 @@ import '../../core/safe_change_notifier.dart';
 import '../../data/models/book.dart';
 import '../../data/models/reading_progress.dart';
 import '../../data/repositories/book_repository.dart';
+import '../../data/repositories/library_preferences_repository.dart';
 import '../../data/repositories/progress_repository.dart';
 
 enum LibraryStatus { loading, ready, error }
@@ -20,10 +21,21 @@ enum LibrarySortOrder {
 }
 
 class LibraryController extends SafeChangeNotifier {
-  LibraryController({required this._books, required this._progress});
+  LibraryController({
+    required this._books,
+    required this._progress,
+    required LibraryPreferencesRepository preferences,
+  }) : _preferences = preferences {
+    final savedOrder = preferences.loadSortOrder();
+    _sortOrder = LibrarySortOrder.values.firstWhere(
+      (order) => order.name == savedOrder,
+      orElse: () => LibrarySortOrder.newestFirst,
+    );
+  }
 
   final BookRepository _books;
   final ProgressRepository _progress;
+  final LibraryPreferencesRepository _preferences;
 
   LibraryStatus _status = LibraryStatus.loading;
   List<Book> _items = const [];
@@ -79,6 +91,7 @@ class LibraryController extends SafeChangeNotifier {
   }
 
   bool get hasCatalogBooks => _items.isNotEmpty;
+  List<Book> get catalogBooks => _items;
   LibrarySortOrder get sortOrder => _sortOrder;
   String? get errorMessage => _errorMessage;
 
@@ -93,10 +106,18 @@ class LibraryController extends SafeChangeNotifier {
     notifyListeners();
   }
 
-  void setSortOrder(LibrarySortOrder order) {
+  Future<void> setSortOrder(LibrarySortOrder order) async {
     if (_sortOrder == order) return;
+    final previousOrder = _sortOrder;
     _sortOrder = order;
     notifyListeners();
+    try {
+      await _preferences.saveSortOrder(order.name);
+    } on Object {
+      _sortOrder = previousOrder;
+      notifyListeners();
+      rethrow;
+    }
   }
 
   Future<void> load() async {

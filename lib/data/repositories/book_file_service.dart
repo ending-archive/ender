@@ -14,13 +14,42 @@ class BookFileService {
   BookFileService({required this._client});
 
   final http.Client _client;
+  final Map<String, Future<File>> _pendingDownloads = {};
 
   Future<Uint8List> load(Book book) async {
-    final file = await _localFile(book);
+    final file = await _ensureDownloaded(book);
+    return file.readAsBytes();
+  }
 
+  Future<void> download(Book book) async {
+    await _ensureDownloaded(book);
+  }
+
+  Future<bool> isDownloaded(Book book) async {
+    final file = await _localFile(book, createDirectory: false);
+    return await file.exists() && await file.length() > 0;
+  }
+
+  Future<File> _ensureDownloaded(Book book) async {
+    final file = await _localFile(book);
+    final pending = _pendingDownloads[file.path];
+    if (pending != null) return pending;
+
+    final download = _downloadToFile(book, file);
+    _pendingDownloads[file.path] = download;
+    try {
+      return await download;
+    } finally {
+      if (identical(_pendingDownloads[file.path], download)) {
+        _pendingDownloads.remove(file.path);
+      }
+    }
+  }
+
+  Future<File> _downloadToFile(Book book, File file) async {
     if (await file.exists()) {
       final cached = await file.readAsBytes();
-      if (cached.isNotEmpty) return cached;
+      if (cached.isNotEmpty) return file;
     }
 
     final bytes = await _download(book.fileUrl);
@@ -30,12 +59,12 @@ class BookFileService {
     final temp = File('${file.path}.part');
     await temp.writeAsBytes(bytes, flush: true);
     await temp.rename(file.path);
-    return bytes;
+    return file;
   }
 
   /// Deletes the local copy (used when a cached file turns out to be corrupt).
   Future<void> evict(Book book) async {
-    final file = await _localFile(book);
+    final file = await _localFile(book, createDirectory: false);
     if (await file.exists()) await file.delete();
   }
 
@@ -92,8 +121,8 @@ class BookFileService {
     }
   }
 
-  Future<File> _localFile(Book book) async {
-    final directory = await _booksDirectory(create: true);
+  Future<File> _localFile(Book book, {bool createDirectory = true}) async {
+    final directory = await _booksDirectory(create: createDirectory);
 
     final name = book.fileUrl.pathSegments.isEmpty
         ? 'book'
