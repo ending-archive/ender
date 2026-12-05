@@ -1,0 +1,26 @@
+name: ender
+description: "A new Flutter project."
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  epubx: ^4.0.0
+  flutter:
+    sdk: flutter
+  html: ^0.15.7
+  http: ^1.6.0
+  material_ui: ^1.1.0
+  path_provider: ^2.1.6
+  scrollable_positioned_list: ^0.3.8
+  shared_preferences: ^2.5.6
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
