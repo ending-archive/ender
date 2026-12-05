@@ -43,9 +43,6 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   Offset? _tapStartPosition;
   Duration? _tapStartTime;
   bool _tapMoved = false;
-
-  /// While true, position updates are ignored so a half-restored viewport can
-  /// never overwrite the saved position.
   bool _isRestoring = false;
   bool _initialRestoreScheduled = false;
   late (ReaderFont, double, double, ReaderAlignment) _layoutKey;
@@ -73,7 +70,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _settings.removeListener(_onSettingsChanged);
     _positionsListener.itemPositions.removeListener(_onPositionsChanged);
-    _controller.dispose(); // Flushes unsaved progress.
+    _controller.dispose();
     super.dispose();
   }
 
@@ -106,7 +103,6 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     }
     if (first == null) return;
 
-    // How far the top of the viewport is inside the first visible block.
     final extent = first.itemTrailingEdge - first.itemLeadingEdge;
     final inner = first.itemLeadingEdge < 0 && extent > 0
         ? (-first.itemLeadingEdge / extent).clamp(0.0, 1.0).toDouble()
@@ -124,11 +120,6 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
 
   // -- Position restoring ---------------------------------------------------
 
-  /// Re-aligns the list so [anchor] is exactly at the top of the viewport.
-  ///
-  /// The list is first jumped to the block, then (once its real height is
-  /// known) shifted by the saved fraction. This keeps the position accurate
-  /// even after font size, line height or font family changes.
   void _restoreAnchor(ReadingAnchor anchor) {
     _isRestoring = true;
     var attempts = 0;
@@ -159,7 +150,6 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       _isRestoring = false;
     }
 
-    // Item positions are published one frame after layout.
     _afterFrames(2, attempt);
   }
 
@@ -177,7 +167,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
 
   void _onSettingsChanged() {
     final key = _currentLayoutKey();
-    if (key == _layoutKey) return; // Only colors changed; nothing reflows.
+    if (key == _layoutKey) return;
     _layoutKey = key;
 
     final anchor = _controller.currentAnchor ?? _controller.initialAnchor;
@@ -201,7 +191,6 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
 
   void _openSettings() => showReaderSettingsSheet(context, _settings);
 
-  // Raw pointer events avoid competing with SelectionArea's gesture recognizers.
   void _onReaderPointerDown(PointerDownEvent event) {
     if (event.buttons != kPrimaryButton) return;
     if (_activeTapPointer != null) {

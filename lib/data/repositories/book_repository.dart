@@ -13,8 +13,6 @@ class CatalogResult {
   const CatalogResult(this.books, {required this.fromCache});
 
   final List<Book> books;
-
-  /// True when the network failed and the last saved catalog was used.
   final bool fromCache;
 }
 

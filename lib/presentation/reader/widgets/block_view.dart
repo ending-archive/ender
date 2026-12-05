@@ -4,7 +4,6 @@ import '../../../data/models/parsed_book.dart';
 import '../../../data/models/reader_settings.dart';
 import '../reader_style.dart';
 
-/// Renders a single [Block] using the current reader settings.
 class BlockView extends StatelessWidget {
   const BlockView({
     super.key,

@@ -72,7 +72,6 @@ class ReaderSettings {
         'lineHeight': lineHeight,
       };
 
-  /// Tolerant parsing: unknown or invalid values fall back to defaults.
   factory ReaderSettings.fromJson(Map<String, dynamic> json) {
     return defaults.copyWith(
       theme: ReaderThemeMode.values.asNameMap()[json['theme']],
@@ -87,8 +86,6 @@ class ReaderSettings {
     );
   }
 
-  /// Clamps to [min]..[max] and rounds to avoid floating point drift when
-  /// stepping (e.g. 1.6 + 0.1 + 0.1 ...).
   static double _clampStep(double v, double min, double max, int precision) {
     final clamped = math.min(max, math.max(min, v));
     final factor = precision.toDouble();

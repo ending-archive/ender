@@ -8,8 +8,6 @@ import '../data/repositories/progress_repository.dart';
 import '../data/repositories/settings_repository.dart';
 import '../presentation/reader/settings_controller.dart';
 
-/// Simple, explicit composition root. Created once in `main()` and passed down
-/// through constructors, which keeps every class easy to test and replace.
 class AppDependencies {
   AppDependencies._({
     required this.books,

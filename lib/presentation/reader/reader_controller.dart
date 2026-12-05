@@ -13,7 +13,6 @@ import '../../data/repositories/progress_repository.dart';
 
 enum ReaderStatus { loading, ready, error }
 
-/// A position in the book that is independent of layout.
 @immutable
 class ReadingAnchor {
   const ReadingAnchor(this.blockIndex, [this.innerFraction = 0]);
@@ -22,7 +21,6 @@ class ReadingAnchor {
   final double innerFraction;
 }
 
-/// Values shown in the reader footer.
 @immutable
 class ReaderStatusInfo {
   const ReaderStatusInfo({required this.percent, required this.chapterTitle});
@@ -53,8 +51,6 @@ class ReaderController extends SafeChangeNotifier {
   final BookFileService _files;
   final ProgressRepository _progress;
 
-  /// Updated on every scroll; kept out of [notifyListeners] so the whole page
-  /// does not rebuild while scrolling.
   final ValueNotifier<ReaderStatusInfo> statusInfo = ValueNotifier(
     const ReaderStatusInfo(percent: 0, chapterTitle: ''),
   );
@@ -71,10 +67,7 @@ class ReaderController extends SafeChangeNotifier {
   ParsedBook? get parsed => _parsed;
   String? get errorMessage => _errorMessage;
 
-  /// Where the book was left last time, if anywhere.
   ReadingAnchor? get initialAnchor => _initialAnchor;
-
-  /// Latest known position of the viewport.
   ReadingAnchor? get currentAnchor => _currentAnchor;
 
   Future<void> load() async {
@@ -84,6 +77,7 @@ class ReaderController extends SafeChangeNotifier {
 
     try {
       final bytes = await _files.load(book);
+      if (isDisposed) return;
 
       final ParsedBook parsed;
       try {
@@ -91,15 +85,25 @@ class ReaderController extends SafeChangeNotifier {
       } on AppException {
         // A cached file that cannot be parsed is likely corrupt; drop it so
         // the next attempt downloads a fresh copy.
-        await _files.evict(book);
+        try {
+          await _files.evict(book);
+        } on Object {
+          // Best effort; keep reporting the original parse error.
+        }
         rethrow;
       }
+
+      if (isDisposed) return;
 
       _parsed = parsed;
       _restoreSavedProgress(parsed);
       _status = ReaderStatus.ready;
     } on AppException catch (error) {
       _errorMessage = error.message;
+      _status = ReaderStatus.error;
+    } on Object catch (error) {
+      debugPrint('Could not open book ${book.id}: $error');
+      _errorMessage = 'This book could not be opened. Please try again.';
       _status = ReaderStatus.error;
     }
     notifyListeners();
@@ -118,8 +122,8 @@ class ReaderController extends SafeChangeNotifier {
     );
   }
 
-  /// Called by the page whenever the visible position changes.
   void onPositionChanged(ReadingAnchor anchor, {required bool atEnd}) {
+    if (isDisposed) return;
     final parsed = _parsed;
     if (parsed == null || anchor.blockIndex >= parsed.blocks.length) return;
 
@@ -140,7 +144,6 @@ class ReaderController extends SafeChangeNotifier {
     _saveTimer = Timer(_saveDebounce, flush);
   }
 
-  /// Persists any unsaved position immediately.
   void flush() {
     _saveTimer?.cancel();
     final pending = _pendingSave;
@@ -149,7 +152,6 @@ class ReaderController extends SafeChangeNotifier {
     unawaited(_progress.save(book.id, pending));
   }
 
-  /// Index of the table-of-contents entry containing the current position.
   int get currentTocIndex {
     final parsed = _parsed;
     final anchor = _currentAnchor;

@@ -56,8 +56,6 @@ class Book {
     return '${_monthNames[date.month - 1]} ${date.day}, ${date.year}';
   }
 
-  /// Builds a [Book], resolving relative `cover` / `file` paths against
-  /// [baseUri]. Throws [FormatException] for malformed entries.
   factory Book.fromJson(Map<String, dynamic> json, {required Uri baseUri}) {
     final id = json['id'];
     final title = json['title'];

@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../data/models/reader_settings.dart';
 
-/// Colors for one reading theme.
 @immutable
 class ReaderPalette {
   const ReaderPalette({
@@ -80,7 +79,6 @@ extension ReaderFontX on ReaderFont {
     ReaderFont.mono => 'Mono',
   };
 
-  /// Android system font families, so no font assets are required.
   String get family => switch (this) {
     ReaderFont.sans => 'sans-serif',
     ReaderFont.serif => 'serif',

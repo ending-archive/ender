@@ -95,7 +95,6 @@ class LibraryController extends SafeChangeNotifier {
   LibrarySortOrder get sortOrder => _sortOrder;
   String? get errorMessage => _errorMessage;
 
-  /// True when the list comes from the saved copy instead of the network.
   bool get isOffline => _isOffline;
 
   ReadingProgress? progressFor(int bookId) => _progressById[bookId];
@@ -124,7 +123,6 @@ class LibraryController extends SafeChangeNotifier {
     if (_isLoading) return;
     _isLoading = true;
 
-    // Only show the full-screen spinner when there is nothing to display yet.
     if (_items.isEmpty) {
       _status = LibraryStatus.loading;
       notifyListeners();
@@ -151,7 +149,6 @@ class LibraryController extends SafeChangeNotifier {
     notifyListeners();
   }
 
-  /// Re-reads saved progress, e.g. after returning from the reader.
   void refreshProgress() {
     _readProgress();
     notifyListeners();

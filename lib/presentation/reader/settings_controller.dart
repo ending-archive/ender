@@ -2,7 +2,6 @@ import '../../core/safe_change_notifier.dart';
 import '../../data/models/reader_settings.dart';
 import '../../data/repositories/settings_repository.dart';
 
-/// App-wide reader preferences, persisted on every change.
 class SettingsController extends SafeChangeNotifier {
   SettingsController(this._repository) : _settings = _repository.load();
 

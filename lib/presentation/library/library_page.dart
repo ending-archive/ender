@@ -26,6 +26,8 @@ class _LibraryPageState extends State<LibraryPage> {
   final Map<int, bool?> _downloadedById = {};
   final Set<int> _downloadingBooks = {};
 
+  int _statusGeneration = 0;
+
   @override
   void initState() {
     super.initState();
@@ -75,10 +77,11 @@ class _LibraryPageState extends State<LibraryPage> {
   Future<void> _refreshDownloadStatuses() async {
     final books = _controller.catalogBooks;
     if (books.isEmpty || !mounted) return;
+    final generation = ++_statusGeneration;
 
     setState(() {
       for (final book in books) {
-        _downloadedById[book.id] = null;
+        _downloadedById.putIfAbsent(book.id, () => null);
       }
     });
 
@@ -98,15 +101,15 @@ class _LibraryPageState extends State<LibraryPage> {
     );
     if (!mounted) return;
 
+    final isStale = generation != _statusGeneration;
     setState(() {
       for (final entry in statuses.entries) {
-        if (!_downloadingBooks.contains(entry.key) &&
-            _downloadedById[entry.key] != true) {
-          _downloadedById[entry.key] = entry.value;
-        }
+        if (_downloadingBooks.contains(entry.key)) continue;
+        if (isStale && _downloadedById[entry.key] != null) continue;
+        _downloadedById[entry.key] = entry.value;
       }
     });
-    if (firstError != null) {
+    if (firstError != null && !isStale) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Could not check downloaded books: $firstError'),
@@ -121,14 +124,15 @@ class _LibraryPageState extends State<LibraryPage> {
       return;
     }
 
+    _statusGeneration++; 
     setState(() => _downloadingBooks.add(book.id));
     try {
       await widget.dependencies.files.download(book);
       if (!mounted) return;
+      _statusGeneration++;
       setState(() => _downloadedById[book.id] = true);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Downloaded ${book.title}.')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Downloaded ${book.title}.')));
       if (_storageUsage != null) _refreshStorageUsage();
     } on Object catch (error) {
       if (!mounted) return;
@@ -152,7 +156,9 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   void _refreshStorageUsage() {
-    setState(() => _storageUsage = widget.dependencies.files.getStorageUsage());
+    setState(() {
+      _storageUsage = widget.dependencies.files.getStorageUsage();
+    });
   }
 
   Future<void> _confirmRemoveDownloads() async {
@@ -179,9 +185,11 @@ class _LibraryPageState extends State<LibraryPage> {
     );
     if (shouldRemove != true || !mounted) return;
 
+    _statusGeneration++;
     try {
       final removedFiles = await widget.dependencies.files.removeDownloads();
       if (!mounted) return;
+      _statusGeneration++;
       _refreshStorageUsage();
       setState(() {
         for (final book in _controller.catalogBooks) {
@@ -225,7 +233,7 @@ class _LibraryPageState extends State<LibraryPage> {
                   textInputAction: TextInputAction.search,
                   onChanged: _controller.setSearchQuery,
                 )
-              : const Text('Ending Archive'),
+              : const Text('ENDER'),
           actions: [
             PopupMenuButton<LibrarySortOrder>(
               tooltip: 'Sort library',

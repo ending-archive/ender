@@ -10,9 +10,6 @@ import '../../core/app_exception.dart';
 import '../models/book.dart';
 import '../models/parsed_book.dart';
 
-/// Converts raw book files into a flat list of [Block]s.
-///
-/// Parsing runs in a background isolate so large books never block the UI.
 abstract final class BookParser {
   static Future<ParsedBook> parse(Uint8List bytes, BookFormat format) async {
     try {
@@ -49,10 +46,10 @@ Future<ParsedBook> _parseEpub(Uint8List bytes) async {
   final htmlFiles =
       book.Content?.Html ?? const <String, epub.EpubTextContentFile>{};
   final documents = <String, epub.EpubTextContentFile>{
-    for (final entry in htmlFiles.entries) normalizePath(entry.key): entry.value,
+    for (final entry in htmlFiles.entries)
+      normalizePath(entry.key): entry.value,
   };
 
-  // Reading order comes from the spine, not from manifest order.
   final manifest =
       book.Schema?.Package?.Manifest?.Items ?? const <epub.EpubManifestItem>[];
   final hrefById = <String, String>{
@@ -115,7 +112,6 @@ List<TocEntry> _buildToc(
   return entries;
 }
 
-/// Fallback when the book ships no usable table of contents.
 List<TocEntry> _headingToc(List<Block> blocks) {
   final entries = <TocEntry>[];
   for (var i = 0; i < blocks.length; i++) {
@@ -123,11 +119,13 @@ List<TocEntry> _headingToc(List<Block> blocks) {
     if (block.type != BlockType.heading || block.level > 2) continue;
     final title = block.plainText.trim();
     if (title.isEmpty) continue;
-    entries.add(TocEntry(
-      title: title.length > 120 ? '${title.substring(0, 117)}...' : title,
-      blockIndex: i,
-      depth: block.level - 1,
-    ));
+    entries.add(
+      TocEntry(
+        title: title.length > 120 ? '${title.substring(0, 117)}...' : title,
+        blockIndex: i,
+        depth: block.level - 1,
+      ),
+    );
   }
   return entries;
 }
@@ -136,11 +134,54 @@ List<TocEntry> _headingToc(List<Block> blocks) {
 // Plain text
 // ---------------------------------------------------------------------------
 
+const List<int> _windows1252High = [
+  0x20AC, 0x0081, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, //
+  0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0x008D, 0x017D, 0x008F, //
+  0x0090, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, //
+  0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x009D, 0x017E, 0x0178, //
+];
+
+String _decodeText(Uint8List bytes) {
+  if (bytes.length >= 2) {
+    if (bytes[0] == 0xFF && bytes[1] == 0xFE) {
+      return _decodeUtf16(bytes, bigEndian: false);
+    }
+    if (bytes[0] == 0xFE && bytes[1] == 0xFF) {
+      return _decodeUtf16(bytes, bigEndian: true);
+    }
+  }
+  try {
+    return utf8.decode(bytes);
+  } on FormatException {
+    return String.fromCharCodes([
+      for (final byte in bytes)
+        if (byte >= 0x80 && byte <= 0x9F)
+          _windows1252High[byte - 0x80]
+        else
+          byte,
+    ]);
+  }
+}
+
+String _decodeUtf16(Uint8List bytes, {required bool bigEndian}) {
+  final units = <int>[];
+  for (var i = 2; i + 1 < bytes.length; i += 2) {
+    units.add(
+      bigEndian
+          ? (bytes[i] << 8) | bytes[i + 1]
+          : (bytes[i + 1] << 8) | bytes[i],
+    );
+  }
+  return String.fromCharCodes(units);
+}
+
 ParsedBook _parseText(Uint8List bytes) {
-  final text = utf8.decode(bytes, allowMalformed: true).replaceAll('\uFEFF', '');
-  final blankLine = RegExp(r'\r?\n[ \t]*\r?\n');
-  // Some files separate paragraphs with a single newline only.
-  final separator = blankLine.hasMatch(text) ? blankLine : RegExp(r'\r?\n');
+  final text = _decodeText(bytes)
+      .replaceAll('\uFEFF', '')
+      .replaceAll('\r\n', '\n')
+      .replaceAll('\r', '\n');
+  final blankLine = RegExp(r'\n[ \t]*\n');
+  final separator = blankLine.hasMatch(text) ? blankLine : RegExp(r'\n');
 
   final builder = _BlockBuilder();
   for (final chunk in text.split(separator)) {
@@ -166,6 +207,8 @@ String normalizePath(String path) {
   var value = path.split('#').first;
   try {
     value = Uri.decodeFull(value);
+  } on FormatException {
+    // Invalid UTF-8 in a percent-escape (e.g. "caf%E9.xhtml"); keep raw value.
   } on ArgumentError {
     // Keep the raw value when it is not valid percent-encoding.
   }
@@ -183,9 +226,37 @@ const Set<String> _skippedTags = {
 };
 
 const Set<String> _inlineTags = {
-  'a', 'abbr', 'b', 'bdi', 'bdo', 'big', 'cite', 'code', 'data', 'del',
-  'dfn', 'em', 'font', 'i', 'ins', 'kbd', 'mark', 'q', 's', 'samp', 'small',
-  'span', 'strike', 'strong', 'sub', 'sup', 'time', 'tt', 'u', 'var', 'wbr',
+  'a',
+  'abbr',
+  'b',
+  'bdi',
+  'bdo',
+  'big',
+  'cite',
+  'code',
+  'data',
+  'del',
+  'dfn',
+  'em',
+  'font',
+  'i',
+  'ins',
+  'kbd',
+  'mark',
+  'q',
+  's',
+  'samp',
+  'small',
+  'span',
+  'strike',
+  'strong',
+  'sub',
+  'sup',
+  'time',
+  'tt',
+  'u',
+  'var',
+  'wbr',
 };
 
 final RegExp _htmlWhitespace = RegExp(r'[ \t\r\n\f]+');
@@ -235,6 +306,8 @@ class _Style {
 }
 
 class _BlockBuilder {
+  static const int _maxBlockChars = 3000;
+
   final List<Block> blocks = [];
   final Map<String, int> docStarts = {};
   final Map<String, int> anchors = {};
@@ -258,14 +331,13 @@ class _BlockBuilder {
   }
 
   void addPlainParagraph(String raw) {
-    final text = raw.replaceAll(RegExp(r'\s*\r?\n\s*'), ' ').trim();
+    final text = raw.replaceAll(RegExp(r'\s*\n\s*'), ' ').trim();
     if (text.isEmpty) return;
     _add(BlockType.paragraph, 0, [TextRun(text)]);
   }
 
   void finish() => _flush(const _Style());
 
-  /// Maps an EPUB content reference to the index of its first block.
   int? resolve(String file, String? anchor) {
     final hash = file.indexOf('#');
     final path = hash >= 0 ? file.substring(0, hash) : file;
@@ -307,7 +379,8 @@ class _BlockBuilder {
     if (!inline) _flush(style);
 
     final id = node.id;
-    if (id.isNotEmpty) anchors.putIfAbsent('$_document#$id', () => blocks.length);
+    if (id.isNotEmpty)
+      anchors.putIfAbsent('$_document#$id', () => blocks.length);
 
     if (tag == 'hr') {
       _add(BlockType.divider, 0, const []);
@@ -354,7 +427,8 @@ class _BlockBuilder {
     var text = raw.replaceAll(_htmlWhitespace, ' ');
     if (text.isEmpty) return;
 
-    final atLineStart = _runs.isEmpty ||
+    final atLineStart =
+        _runs.isEmpty ||
         _runs.last.text.endsWith(' ') ||
         _runs.last.text.endsWith('\n');
     if (atLineStart) text = text.trimLeft();
@@ -408,14 +482,89 @@ class _BlockBuilder {
   }
 
   void _add(BlockType type, int level, List<TextRun> runs) {
+    final splittable =
+        type == BlockType.paragraph ||
+        type == BlockType.quote ||
+        type == BlockType.listItem;
+    if (!splittable) {
+      _addBlock(type, level, runs);
+      return;
+    }
+    for (final part in _splitRuns(runs)) {
+      _addBlock(type, level, part);
+    }
+  }
+
+  void _addBlock(BlockType type, int level, List<TextRun> runs) {
     final length = runs.fold<int>(0, (sum, run) => sum + run.text.length);
-    blocks.add(Block(
-      type: type,
-      level: level,
-      runs: runs,
-      startChar: totalChars,
-      length: length,
-    ));
+    blocks.add(
+      Block(
+        type: type,
+        level: level,
+        runs: runs,
+        startChar: totalChars,
+        length: length,
+      ),
+    );
     totalChars += length;
+  }
+
+  List<List<TextRun>> _splitRuns(List<TextRun> runs) {
+    final total = runs.fold<int>(0, (sum, run) => sum + run.text.length);
+    if (total <= _maxBlockChars) return [runs];
+
+    final text = runs.map((run) => run.text).join();
+    final bounds = <int>[0];
+    while (text.length - bounds.last > _maxBlockChars) {
+      bounds.add(_findCut(text, bounds.last));
+    }
+    bounds.add(text.length);
+
+    final parts = <List<TextRun>>[];
+    for (var i = 0; i < bounds.length - 1; i++) {
+      final part = _sliceRuns(runs, bounds[i], bounds[i + 1]);
+      _trim(part);
+      if (part.isNotEmpty) parts.add(part);
+    }
+    return parts;
+  }
+
+  int _findCut(String text, int start) {
+    final limit = start + _maxBlockChars;
+    final floor = start + _maxBlockChars ~/ 2;
+
+    for (var i = limit; i > floor; i--) {
+      if (!_isSpace(text.codeUnitAt(i))) continue;
+      var j = i - 1;
+      while (j > start && '"\'”’)'.contains(text[j])) {
+        j--;
+      }
+      if ('.!?'.contains(text[j])) return i;
+    }
+    // 2) Any space.
+    for (var i = limit; i > start; i--) {
+      if (_isSpace(text.codeUnitAt(i))) return i;
+    }
+    // 3) Unbroken text: hard cut.
+    return limit;
+  }
+
+  bool _isSpace(int unit) => unit == 0x20 || unit == 0x0A || unit == 0x09;
+
+  List<TextRun> _sliceRuns(List<TextRun> runs, int from, int to) {
+    final result = <TextRun>[];
+    var offset = 0;
+    for (final run in runs) {
+      final runStart = offset;
+      final runEnd = offset + run.text.length;
+      offset = runEnd;
+      if (runEnd <= from) continue;
+      if (runStart >= to) break;
+
+      final a = from > runStart ? from - runStart : 0;
+      final b = to < runEnd ? to - runStart : run.text.length;
+      if (b > a) result.add(run.withText(run.text.substring(a, b)));
+    }
+    return result;
   }
 }

@@ -17,5 +17,5 @@ Future<void> main() async {
   };
 
   final dependencies = await AppDependencies.create();
-  runApp(EndingArchiveApp(dependencies: dependencies));
+  runApp(EnderApp(dependencies: dependencies));
 }

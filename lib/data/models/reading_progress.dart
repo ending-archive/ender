@@ -2,11 +2,6 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
-/// Where the reader stopped.
-///
-/// The position is stored as a *block index* plus a *fraction inside that
-/// block*. Both are independent of font size, line height and screen size, so
-/// the position survives any layout change with sub-paragraph accuracy.
 @immutable
 class ReadingProgress {
   const ReadingProgress({
@@ -17,11 +12,7 @@ class ReadingProgress {
   });
 
   final int blockIndex;
-
-  /// 0..1, how far the viewport top is inside the block at [blockIndex].
   final double innerFraction;
-
-  /// 0..1, overall progress weighted by text length.
   final double percent;
   final DateTime updatedAt;
 

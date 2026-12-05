@@ -1,5 +1,4 @@
 abstract final class AppConstants {
-  /// Base URL every relative path in `books.json` is resolved against.
   static const String baseUrl = 'https://ending-archive.github.io/';
   static const String catalogPath = 'books.json';
 

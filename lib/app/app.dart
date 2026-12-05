@@ -3,8 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import '../presentation/library/library_page.dart';
 import 'app_dependencies.dart';
 
-class EndingArchiveApp extends StatelessWidget {
-  const EndingArchiveApp({super.key, required this.dependencies});
+class EnderApp extends StatelessWidget {
+  const EnderApp({super.key, required this.dependencies});
 
   final AppDependencies dependencies;
 
@@ -13,7 +13,7 @@ class EndingArchiveApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Ending Archive',
+      title: 'ENDER',
       debugShowCheckedModeBanner: false,
       themeMode: ThemeMode.system,
       theme: _buildTheme(Brightness.light),

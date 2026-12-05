@@ -2,7 +2,6 @@ import 'package:flutter/foundation.dart';
 
 enum BlockType { paragraph, heading, quote, listItem, preformatted, divider }
 
-/// A run of text sharing the same inline formatting.
 @immutable
 class TextRun {
   const TextRun(this.text, {this.bold = false, this.italic = false});
@@ -14,8 +13,6 @@ class TextRun {
   TextRun withText(String value) => TextRun(value, bold: bold, italic: italic);
 }
 
-/// One renderable unit (paragraph, heading, ...). Books are flattened into a
-/// list of blocks so the reader can use a lazy list and store exact positions.
 @immutable
 class Block {
   const Block({
@@ -30,7 +27,6 @@ class Block {
   final int level;
   final List<TextRun> runs;
 
-  /// Number of characters in all previous blocks (for weighted progress).
   final int startChar;
   final int length;
 
