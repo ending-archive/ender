@@ -38,10 +38,13 @@ class BookRepository {
       }
       final body = utf8.decode(response.bodyBytes);
       final books = _parse(body);
-      try {
-        await _prefs.setString(_cacheKey, body);
-      } on Object {
-        // Caching is best-effort; fresh data is still valid.
+      // Never replace a good cache with an empty catalog.
+      if (books.isNotEmpty) {
+        try {
+          await _prefs.setString(_cacheKey, body);
+        } on Object {
+          // Caching is best-effort; fresh data is still valid.
+        }
       }
       return CatalogResult(books, fromCache: false);
     } on Object catch (error) {
@@ -71,13 +74,22 @@ class BookRepository {
     }
 
     final books = <Book>[];
+    // Progress, downloads and download state are all keyed by book id, so ids
+    // must be unique. The first entry with a given id wins.
+    final seenIds = <int>{};
     for (final item in decoded) {
       if (item is! Map<String, dynamic>) continue;
       try {
-        books.add(Book.fromJson(item, baseUri: _catalogUrl));
+        final book = Book.fromJson(item, baseUri: _catalogUrl);
+        if (seenIds.add(book.id)) books.add(book);
       } on FormatException {
         // Skip a single malformed entry instead of failing the whole library.
       }
+    }
+    if (books.isEmpty && decoded.isNotEmpty) {
+      // Entries existed but none were usable: treat the response as broken so
+      // callers fall back to the cache instead of showing an empty library.
+      throw const FormatException('Catalog has no valid entries');
     }
     return books;
   }

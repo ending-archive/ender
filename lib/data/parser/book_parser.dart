@@ -11,6 +11,16 @@ import '../models/book.dart';
 import '../models/parsed_book.dart';
 
 abstract final class BookParser {
+  /// Version of the parser's output.
+  ///
+  /// Bump this whenever a change to this file can alter the blocks, their
+  /// order, or their character counts (block splitting, skipped tags, spine
+  /// handling, text decoding...). Saved reading positions and cached parse
+  /// results are tied to it: when it changes, positions are restored from the
+  /// reading percentage instead of the exact character offset, and cached
+  /// results are discarded.
+  static const int version = 1;
+
   static Future<ParsedBook> parse(Uint8List bytes, BookFormat format) async {
     try {
       return await Isolate.run(() => _parseBook(bytes, format));

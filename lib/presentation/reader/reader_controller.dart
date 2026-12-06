@@ -9,6 +9,7 @@ import '../../data/models/parsed_book.dart';
 import '../../data/models/reading_progress.dart';
 import '../../data/parser/book_parser.dart';
 import '../../data/repositories/book_file_service.dart';
+import '../../data/repositories/parsed_book_cache.dart';
 import '../../data/repositories/progress_repository.dart';
 
 enum ReaderStatus { loading, ready, error }
@@ -59,13 +60,15 @@ class ReaderController extends SafeChangeNotifier {
     required this.book,
     required this._files,
     required this._progress,
-  });
+    ParsedBookCache? parsedCache,
+  }) : _parsedCache = parsedCache;
 
   static const Duration _saveDebounce = Duration(milliseconds: 600);
 
   final Book book;
   final BookFileService _files;
   final ProgressRepository _progress;
+  final ParsedBookCache? _parsedCache;
 
   final ValueNotifier<ReaderStatusInfo> statusInfo = ValueNotifier(
     const ReaderStatusInfo(percent: 0, chapterTitle: ''),
@@ -92,23 +95,7 @@ class ReaderController extends SafeChangeNotifier {
     notifyListeners();
 
     try {
-      final bytes = await _files.load(book);
-      if (isDisposed) return;
-
-      final ParsedBook parsed;
-      try {
-        parsed = await BookParser.parse(bytes, book.format);
-      } on AppException {
-        // A cached file that cannot be parsed is likely corrupt; drop it so
-        // the next attempt downloads a fresh copy.
-        try {
-          await _files.evict(book);
-        } on Object {
-          // Best effort; keep reporting the original parse error.
-        }
-        rethrow;
-      }
-
+      final parsed = await _openParsed();
       if (isDisposed) return;
 
       _parsed = parsed;
@@ -123,6 +110,35 @@ class ReaderController extends SafeChangeNotifier {
       _status = ReaderStatus.error;
     }
     notifyListeners();
+  }
+
+  /// Returns the parsed book, from the on-disk cache when possible.
+  Future<ParsedBook> _openParsed() async {
+    // Make sure the book is on this device before trusting a cached parse.
+    await _files.download(book);
+
+    final cached = await _parsedCache?.read(book);
+    if (cached != null) return cached;
+
+    final bytes = await _files.load(book);
+    final ParsedBook parsed;
+    try {
+      parsed = await BookParser.parse(bytes, book.format);
+    } on AppException {
+      // A cached file that cannot be parsed is likely corrupt; drop it so
+      // the next attempt downloads a fresh copy.
+      try {
+        await _files.evict(book);
+      } on Object {
+        // Best effort; keep reporting the original parse error.
+      }
+      rethrow;
+    }
+
+    // Not awaited: opening the book should not wait for the disk write.
+    final cache = _parsedCache;
+    if (cache != null) unawaited(cache.write(book, parsed));
+    return parsed;
   }
 
   void _restoreSavedProgress(ParsedBook parsed) {
@@ -141,9 +157,19 @@ class ReaderController extends SafeChangeNotifier {
   ReadingAnchor _anchorFor(ParsedBook parsed, ReadingProgress saved) {
     final blocks = parsed.blocks;
     final total = parsed.totalChars;
-    final offset =
-        saved.charOffset ??
-        (total > 0 ? (saved.percent * total).round() : null);
+    final fromPercent = total > 0 ? (saved.percent * total).round() : null;
+
+    // Character offsets and block indexes only mean something for the exact
+    // parse they were saved from. After a parser change or a republished book
+    // the reading percentage is the one value that still points at roughly
+    // the right place.
+    final offsetsTrusted = saved.offsetsMatch(
+      parserVersion: BookParser.version,
+      bookVersion: book.version,
+    );
+    final offset = offsetsTrusted
+        ? (saved.charOffset ?? fromPercent)
+        : fromPercent;
 
     if (offset == null) {
       final index = saved.blockIndex.clamp(0, blocks.length - 1).toInt();
@@ -188,6 +214,8 @@ class ReaderController extends SafeChangeNotifier {
       percent: percent,
       updatedAt: DateTime.now(),
       charOffset: chars,
+      parserVersion: BookParser.version,
+      bookVersion: book.version,
     );
     _saveTimer?.cancel();
     _saveTimer = Timer(_saveDebounce, flush);

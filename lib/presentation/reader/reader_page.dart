@@ -65,6 +65,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       book: widget.book,
       files: widget.dependencies.files,
       progress: widget.dependencies.progress,
+      parsedCache: widget.dependencies.parsedCache,
     );
     _controller.addListener(_onControllerChanged);
     unawaited(_controller.load());
