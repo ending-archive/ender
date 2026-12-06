@@ -47,6 +47,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
 
   bool _isRestoring = false;
   bool _initialRestoreScheduled = false;
+  bool _initialPositionRestored = false;
 
   int _restoreToken = 0;
 
@@ -136,7 +137,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
 
   // -- Position restoring ---------------------------------------------------
 
-  void _restoreAnchor(ReadingAnchor anchor) {
+  void _restoreAnchor(ReadingAnchor anchor, {VoidCallback? onComplete}) {
     final token = ++_restoreToken;
     _isRestoring = true;
     var attempts = 0;
@@ -167,6 +168,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
         );
       }
       _isRestoring = false;
+      onComplete?.call();
     }
 
     _afterFrames(2, attempt);
@@ -189,7 +191,14 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     _initialRestoreScheduled = true;
 
     final anchor = _controller.initialAnchor;
-    if (anchor != null && anchor.innerFraction > 0) _restoreAnchor(anchor);
+    if (anchor != null && anchor.innerFraction > 0) {
+      _restoreAnchor(anchor, onComplete: _markInitialPositionRestored);
+    }
+  }
+
+  void _markInitialPositionRestored() {
+    if (!mounted || _initialPositionRestored) return;
+    setState(() => _initialPositionRestored = true);
   }
 
   void _onSettingsChanged() {
@@ -199,7 +208,17 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
 
     final anchor = _controller.currentAnchor ?? _controller.initialAnchor;
     if (anchor == null || _controller.status != ReaderStatus.ready) return;
-    _restoreAnchor(anchor);
+    final initialAnchor = _controller.initialAnchor;
+    final isInitialPositionPending =
+        initialAnchor != null &&
+        initialAnchor.innerFraction > 0 &&
+        !_initialPositionRestored;
+    _restoreAnchor(
+      anchor,
+      onComplete: isInitialPositionPending
+          ? _markInitialPositionRestored
+          : null,
+    );
   }
 
   // -- Actions --------------------------------------------------------------
@@ -371,6 +390,11 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
 
       case ReaderStatus.ready:
         final parsed = _controller.parsed!;
+        final initialAnchor = _controller.initialAnchor;
+        final isRestoringInitialPosition =
+            initialAnchor != null &&
+            initialAnchor.innerFraction > 0 &&
+            !_initialPositionRestored;
 
         return Padding(
           padding: EdgeInsets.only(top: MediaQuery.paddingOf(context).top),
@@ -382,23 +406,36 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                     constraints: const BoxConstraints(
                       maxWidth: _maxContentWidth,
                     ),
-                    child: Listener(
-                      behavior: HitTestBehavior.translucent,
-                      onPointerDown: _onReaderPointerDown,
-                      onPointerMove: _onReaderPointerMove,
-                      onPointerUp: _onReaderPointerUp,
-                      onPointerCancel: _onReaderPointerCancel,
-                      child: NotificationListener<UserScrollNotification>(
-                        onNotification: _onUserScroll,
-                        child: SelectionArea(
-                          child: ScrollablePositionedList.builder(
-                            itemCount: parsed.blocks.length,
-                            itemScrollController: _scrollController,
-                            itemPositionsListener: _positionsListener,
-                            initialScrollIndex:
-                                _controller.initialAnchor?.blockIndex ?? 0,
-                            itemBuilder: (context, index) =>
-                                _buildItem(parsed, index, settings, palette),
+                    child: Opacity(
+                      opacity: isRestoringInitialPosition ? 0 : 1,
+                      child: IgnorePointer(
+                        ignoring: isRestoringInitialPosition,
+                        child: ExcludeSemantics(
+                          excluding: isRestoringInitialPosition,
+                          child: Listener(
+                            behavior: HitTestBehavior.translucent,
+                            onPointerDown: _onReaderPointerDown,
+                            onPointerMove: _onReaderPointerMove,
+                            onPointerUp: _onReaderPointerUp,
+                            onPointerCancel: _onReaderPointerCancel,
+                            child: NotificationListener<UserScrollNotification>(
+                              onNotification: _onUserScroll,
+                              child: SelectionArea(
+                                child: ScrollablePositionedList.builder(
+                                  itemCount: parsed.blocks.length,
+                                  itemScrollController: _scrollController,
+                                  itemPositionsListener: _positionsListener,
+                                  initialScrollIndex:
+                                      initialAnchor?.blockIndex ?? 0,
+                                  itemBuilder: (context, index) => _buildItem(
+                                    parsed,
+                                    index,
+                                    settings,
+                                    palette,
+                                  ),
+                                ),
+                              ),
+                            ),
                           ),
                         ),
                       ),

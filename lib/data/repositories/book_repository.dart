@@ -30,9 +30,9 @@ class BookRepository {
            catalogUrl ??
            Uri.parse(AppConstants.baseUrl).resolve(AppConstants.catalogPath);
 
-  static const String _cacheKey = 'catalog_cache_v1';
+  static const String _cacheKey = 'catalog_cache';
   static const int _sharedPreferencesCacheLimitBytes = 256 * 1024;
-  static const String _cacheFileName = 'catalog_cache_v1.json';
+  static const String _cacheFileName = 'catalog_cache.json';
 
   final http.Client _client;
   final SharedPreferences _prefs;

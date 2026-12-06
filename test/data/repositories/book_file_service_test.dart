@@ -7,6 +7,7 @@ import 'package:ender/data/repositories/book_file_service.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -15,6 +16,8 @@ void main() {
   late Directory supportDirectory;
   late http.Client client;
   late BookFileService files;
+  late http.Response response;
+  late int requestCount;
   final book = Book(
     id: 1,
     title: 'A Book',
@@ -47,7 +50,12 @@ void main() {
           expect(call.method, 'getApplicationSupportDirectory');
           return supportDirectory.path;
         });
-    client = http.Client();
+    response = http.Response('', 500);
+    requestCount = 0;
+    client = MockClient((_) async {
+      requestCount++;
+      return response;
+    });
     files = BookFileService(client: client);
   });
 
@@ -58,39 +66,42 @@ void main() {
     await supportDirectory.delete(recursive: true);
   });
 
+  test('keeps parsed-book caches in memory without using storage', () async {
+    await files.saveParsedBook(book, parsed, parserVersion: 1);
+
+    expect(await files.loadParsedBook(book, parserVersion: 1), same(parsed));
+    expect(await files.loadParsedBook(book, parserVersion: 2), isNull);
+    expect(await files.getStorageUsage(), 0);
+  });
+
   test(
-    'stores parsed-book caches compressed and counts their actual size',
+    'clears the in-memory parsed-book cache when downloads are removed',
     () async {
       await files.saveParsedBook(book, parsed, parserVersion: 1);
 
-      final cache = File(
-        '${supportDirectory.path}/books/1_unversioned.parsed-v1.json.gz',
-      );
-      final uncompressedSize = utf8.encode(jsonEncode(parsed.toJson())).length;
+      await files.removeDownloads();
 
-      expect(await cache.length(), lessThan(uncompressedSize));
-      expect(await files.getStorageUsage(), await cache.length());
-
-      final restored = await files.loadParsedBook(book, parserVersion: 1);
-      expect(restored?.totalChars, parsed.totalChars);
+      expect(await files.loadParsedBook(book, parserVersion: 1), isNull);
     },
   );
 
-  test('migrates existing uncompressed parsed-book caches', () async {
-    final legacyCache = File(
-      '${supportDirectory.path}/books/1_unversioned.parsed-v1.json',
-    )..createSync(recursive: true);
-    await legacyCache.writeAsString(jsonEncode(parsed.toJson()));
+  test('loads an undownloaded book without persisting its file', () async {
+    response = http.Response('book contents', 200);
 
-    final restored = await files.loadParsedBook(book, parserVersion: 1);
+    expect(await files.load(book), utf8.encode('book contents'));
 
-    expect(restored?.totalChars, parsed.totalChars);
-    expect(await legacyCache.exists(), isFalse);
-    expect(
-      await File(
-        '${supportDirectory.path}/books/1_unversioned.parsed-v1.json.gz',
-      ).exists(),
-      isTrue,
-    );
+    expect(await files.isDownloaded(book), isFalse);
+    expect(await files.getStorageUsage(), 0);
+    expect(requestCount, 1);
+  });
+
+  test('persists a book only when explicitly downloaded', () async {
+    response = http.Response('book contents', 200);
+
+    await files.download(book);
+
+    expect(await files.isDownloaded(book), isTrue);
+    expect(await files.load(book), utf8.encode('book contents'));
+    expect(requestCount, 1);
   });
 }

@@ -93,15 +93,10 @@ class ReaderController extends SafeChangeNotifier {
     notifyListeners();
 
     try {
-      ParsedBook? parsed;
-      try {
-        parsed = await _files.loadParsedBook(
-          book,
-          parserVersion: BookParser.parserVersion,
-        );
-      } on FileSystemException catch (error) {
-        debugPrint('Could not read parsed-book cache for ${book.id}: $error');
-      }
+      var parsed = await _files.loadParsedBook(
+        book,
+        parserVersion: BookParser.parserVersion,
+      );
       if (isDisposed) return;
 
       if (parsed == null) {
@@ -120,15 +115,11 @@ class ReaderController extends SafeChangeNotifier {
         }
 
         if (isDisposed) return;
-        try {
-          await _files.saveParsedBook(
-            book,
-            parsed,
-            parserVersion: BookParser.parserVersion,
-          );
-        } on FileSystemException catch (error) {
-          debugPrint('Could not cache parsed book ${book.id}: $error');
-        }
+        await _files.saveParsedBook(
+          book,
+          parsed,
+          parserVersion: BookParser.parserVersion,
+        );
       }
 
       _parsed = parsed;
