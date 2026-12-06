@@ -11,6 +11,8 @@ import '../models/book.dart';
 import '../models/parsed_book.dart';
 
 abstract final class BookParser {
+  static const int parserVersion = 1;
+
   static Future<ParsedBook> parse(Uint8List bytes, BookFormat format) async {
     try {
       return await Isolate.run(() => _parseBook(bytes, format));
@@ -379,8 +381,9 @@ class _BlockBuilder {
     if (!inline) _flush(style);
 
     final id = node.id;
-    if (id.isNotEmpty)
+    if (id.isNotEmpty) {
       anchors.putIfAbsent('$_document#$id', () => blocks.length);
+    }
 
     if (tag == 'hr') {
       _add(BlockType.divider, 0, const []);

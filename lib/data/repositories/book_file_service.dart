@@ -1,12 +1,20 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
 import '../../core/app_exception.dart';
 import '../../core/constants.dart';
 import '../models/book.dart';
+import '../models/parsed_book.dart';
+
+typedef DownloadProgressCallback = void Function(
+  int receivedBytes,
+  int? totalBytes,
+);
 
 class BookFileService {
   BookFileService({required this._client});
@@ -15,14 +23,59 @@ class BookFileService {
 
   final http.Client _client;
   final Map<String, Future<File>> _pendingDownloads = {};
+  final Map<String, List<DownloadProgressCallback>> _progressListeners = {};
 
   Future<Uint8List> load(Book book) async {
     final file = await _ensureDownloaded(book);
     return file.readAsBytes();
   }
 
-  Future<void> download(Book book) async {
-    await _ensureDownloaded(book);
+  Future<ParsedBook?> loadParsedBook(
+    Book book, {
+    required int parserVersion,
+  }) async {
+    final cache = await _parsedCacheFile(book, parserVersion);
+    if (!await cache.exists()) return null;
+
+    final raw = await cache.readAsString();
+    final ParsedBook? parsed;
+    try {
+      parsed = ParsedBook.tryFromJson(jsonDecode(raw));
+    } on FormatException {
+      debugPrint('Ignoring malformed parsed-book cache: ${cache.path}');
+      return null;
+    }
+    if (parsed == null) {
+      debugPrint('Ignoring invalid parsed-book cache: ${cache.path}');
+    }
+    return parsed;
+  }
+
+  Future<void> saveParsedBook(
+    Book book,
+    ParsedBook parsed, {
+    required int parserVersion,
+  }) async {
+    final cache = await _parsedCacheFile(book, parserVersion);
+    await cache.parent.create(recursive: true);
+    final temporary = File(
+      '${cache.path}.$pid.${DateTime.now().microsecondsSinceEpoch}$_partialSuffix',
+    );
+    try {
+      await temporary.writeAsString(jsonEncode(parsed.toJson()), flush: true);
+      if (await cache.exists()) await cache.delete();
+      await temporary.rename(cache.path);
+    } catch (error, stackTrace) {
+      if (await temporary.exists()) await temporary.delete();
+      Error.throwWithStackTrace(error, stackTrace);
+    }
+  }
+
+  Future<void> download(
+    Book book, {
+    DownloadProgressCallback? onProgress,
+  }) async {
+    await _ensureDownloaded(book, onProgress: onProgress);
   }
 
   Future<bool> isDownloaded(Book book) async {
@@ -30,16 +83,34 @@ class BookFileService {
     return await file.exists() && await file.length() > 0;
   }
 
-  Future<File> _ensureDownloaded(Book book) async {
+  Future<File> _ensureDownloaded(
+    Book book, {
+    DownloadProgressCallback? onProgress,
+  }) async {
     final file = await _localFile(book);
     final pending = _pendingDownloads[file.path];
-    if (pending != null) return pending;
+    if (pending != null) {
+      if (onProgress != null) {
+        _progressListeners[file.path]?.add(onProgress);
+      }
+      try {
+        return await pending;
+      } finally {
+        if (onProgress != null) {
+          _progressListeners[file.path]?.remove(onProgress);
+        }
+      }
+    }
 
+    final listeners = <DownloadProgressCallback>[];
+    if (onProgress != null) listeners.add(onProgress);
+    _progressListeners[file.path] = listeners;
     final download = _downloadToFile(book, file);
     _pendingDownloads[file.path] = download;
     try {
       return await download;
     } finally {
+      _progressListeners.remove(file.path);
       if (identical(_pendingDownloads[file.path], download)) {
         _pendingDownloads.remove(file.path);
       }
@@ -49,12 +120,16 @@ class BookFileService {
   Future<File> _downloadToFile(Book book, File file) async {
     if (await file.exists() && await file.length() > 0) return file;
 
-    final bytes = await _download(book.fileUrl);
     final temp = File('${file.path}$_partialSuffix');
-    await temp.writeAsBytes(bytes, flush: true);
-    await temp.rename(file.path);
-    await _deleteStaleVariants(book, file);
-    return file;
+    try {
+      await _download(book.fileUrl, temp, file.path);
+      await temp.rename(file.path);
+      await _deleteStaleVariants(book, file);
+      return file;
+    } catch (error, stackTrace) {
+      if (await temp.exists()) await temp.delete();
+      Error.throwWithStackTrace(error, stackTrace);
+    }
   }
 
   Future<void> _deleteStaleVariants(Book book, File current) async {
@@ -118,20 +193,48 @@ class BookFileService {
     return removedFiles;
   }
 
-  Future<Uint8List> _download(Uri url) async {
+  Future<void> _download(Uri url, File file, String filePath) async {
+    final abortTrigger = Completer<void>();
+    var completed = false;
     try {
+      final request = http.AbortableRequest(
+        'GET',
+        url,
+        abortTrigger: abortTrigger.future,
+      );
       final response = await _client
-          .get(url)
-          .timeout(AppConstants.downloadTimeout);
+          .send(request)
+          .timeout(AppConstants.downloadIdleTimeout);
       if (response.statusCode != 200) {
+        await response.stream.listen(null).cancel();
         throw AppException(
           'The book could not be downloaded (HTTP ${response.statusCode}).',
         );
       }
-      if (response.bodyBytes.isEmpty) {
+
+      var receivedBytes = 0;
+      final sink = file.openWrite();
+      try {
+        await for (final chunk in response.stream.timeout(
+          AppConstants.downloadIdleTimeout,
+        )) {
+          sink.add(chunk);
+          receivedBytes += chunk.length;
+          for (final listener
+              in _progressListeners[filePath]?.toList() ??
+                  const <DownloadProgressCallback>[]) {
+            listener(receivedBytes, response.contentLength);
+          }
+        }
+      } finally {
+        await sink.close();
+      }
+
+      if (receivedBytes == 0) {
         throw const AppException('The downloaded book was empty.');
       }
-      return response.bodyBytes;
+
+      completed = true;
     } on AppException {
       rethrow;
     } on Object catch (error) {
@@ -139,6 +242,8 @@ class BookFileService {
         'The book could not be downloaded. Check your connection and try again.',
         cause: error,
       );
+    } finally {
+      if (!completed) abortTrigger.complete();
     }
   }
 
@@ -152,6 +257,16 @@ class BookFileService {
     final version = book.version;
     final versionTag = version == null ? '' : 'v${_sanitize(version)}_';
     return File('${directory.path}/${book.id}_$versionTag$safeName');
+  }
+
+  Future<File> _parsedCacheFile(Book book, int parserVersion) async {
+    final directory = await _booksDirectory();
+    final versionKey = book.version == null
+        ? 'unversioned'
+        : 'v${Uri.encodeComponent(book.version!)}';
+    return File(
+      '${directory.path}/${book.id}_$versionKey.parsed-v$parserVersion.json',
+    );
   }
 
   static String _sanitize(String value) =>

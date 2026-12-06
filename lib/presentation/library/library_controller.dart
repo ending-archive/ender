@@ -83,9 +83,12 @@ class LibraryController extends SafeChangeNotifier {
           descending: true,
         ),
       };
-      return comparison != 0
-          ? comparison
-          : originalOrder[a.id]!.compareTo(originalOrder[b.id]!);
+      if (comparison != 0) return comparison;
+      if (_sortOrder == LibrarySortOrder.author) {
+        final titleComparison = _compareText(a.title, b.title);
+        if (titleComparison != 0) return titleComparison;
+      }
+      return originalOrder[a.id]!.compareTo(originalOrder[b.id]!);
     });
     return filtered;
   }

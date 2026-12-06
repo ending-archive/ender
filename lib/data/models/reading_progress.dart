@@ -10,6 +10,8 @@ class ReadingProgress {
     required this.percent,
     required this.updatedAt,
     this.charOffset,
+    this.parserVersion,
+    this.bookVersion,
   });
 
   final int blockIndex;
@@ -18,6 +20,8 @@ class ReadingProgress {
   final DateTime updatedAt;
 
   final int? charOffset;
+  final int? parserVersion;
+  final String? bookVersion;
 
   bool get isFinished => percent >= 0.995;
 
@@ -27,6 +31,8 @@ class ReadingProgress {
     'percent': percent,
     'updatedAt': updatedAt.millisecondsSinceEpoch,
     if (charOffset != null) 'char': charOffset,
+    if (parserVersion != null) 'parserVersion': parserVersion,
+    'bookVersion': bookVersion,
   };
 
   static ReadingProgress? tryFromJson(Object? json) {
@@ -35,6 +41,11 @@ class ReadingProgress {
     if (index is! int || index < 0) return null;
     final timestamp = json['updatedAt'];
     final char = json['char'];
+    final parserVersion = json['parserVersion'];
+    final bookVersion = json['bookVersion'];
+    final hasValidBookVersion =
+        json.containsKey('bookVersion') &&
+        (bookVersion == null || bookVersion is String);
 
     return ReadingProgress(
       blockIndex: index,
@@ -46,6 +57,10 @@ class ReadingProgress {
       charOffset: char is num && char.isFinite && char >= 0
           ? char.toInt()
           : null,
+      parserVersion: hasValidBookVersion && parserVersion is int
+          ? parserVersion
+          : null,
+      bookVersion: bookVersion is String ? bookVersion : null,
     );
   }
 

@@ -44,6 +44,13 @@ void main() {
       return http.Response(
         jsonEncode([
           {
+            'id': 3,
+            'title': 'The Apple',
+            'author': 'Alpha',
+            'added': '2024-12-01',
+            'file': 'three.epub',
+          },
+          {
             'id': 1,
             'title': 'The Zebra',
             'author': 'Zed',
@@ -56,13 +63,6 @@ void main() {
             'author': 'Alpha',
             'added': '2024-06-01',
             'file': 'two.epub',
-          },
-          {
-            'id': 3,
-            'title': 'The Apple',
-            'author': 'Alpha',
-            'added': '2024-12-01',
-            'file': 'three.epub',
           },
         ]),
         200,

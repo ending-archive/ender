@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
@@ -92,24 +93,43 @@ class ReaderController extends SafeChangeNotifier {
     notifyListeners();
 
     try {
-      final bytes = await _files.load(book);
-      if (isDisposed) return;
-
-      final ParsedBook parsed;
+      ParsedBook? parsed;
       try {
-        parsed = await BookParser.parse(bytes, book.format);
-      } on AppException {
-        // A cached file that cannot be parsed is likely corrupt; drop it so
-        // the next attempt downloads a fresh copy.
-        try {
-          await _files.evict(book);
-        } on Object {
-          // Best effort; keep reporting the original parse error.
-        }
-        rethrow;
+        parsed = await _files.loadParsedBook(
+          book,
+          parserVersion: BookParser.parserVersion,
+        );
+      } on FileSystemException catch (error) {
+        debugPrint('Could not read parsed-book cache for ${book.id}: $error');
       }
-
       if (isDisposed) return;
+
+      if (parsed == null) {
+        final bytes = await _files.load(book);
+        if (isDisposed) return;
+
+        try {
+          parsed = await BookParser.parse(bytes, book.format);
+        } on AppException {
+          try {
+            await _files.evict(book);
+          } on FileSystemException catch (error) {
+            debugPrint('Could not remove invalid book ${book.id}: $error');
+          }
+          rethrow;
+        }
+
+        if (isDisposed) return;
+        try {
+          await _files.saveParsedBook(
+            book,
+            parsed,
+            parserVersion: BookParser.parserVersion,
+          );
+        } on FileSystemException catch (error) {
+          debugPrint('Could not cache parsed book ${book.id}: $error');
+        }
+      }
 
       _parsed = parsed;
       _restoreSavedProgress(parsed);
@@ -141,9 +161,12 @@ class ReaderController extends SafeChangeNotifier {
   ReadingAnchor _anchorFor(ParsedBook parsed, ReadingProgress saved) {
     final blocks = parsed.blocks;
     final total = parsed.totalChars;
-    final offset =
-        saved.charOffset ??
-        (total > 0 ? (saved.percent * total).round() : null);
+    final versionsMatch =
+        saved.parserVersion == BookParser.parserVersion &&
+        saved.bookVersion == book.version;
+    final offset = versionsMatch && saved.charOffset != null
+        ? saved.charOffset
+        : (total > 0 ? (saved.percent * total).round() : null);
 
     if (offset == null) {
       final index = saved.blockIndex.clamp(0, blocks.length - 1).toInt();
@@ -188,6 +211,8 @@ class ReaderController extends SafeChangeNotifier {
       percent: percent,
       updatedAt: DateTime.now(),
       charOffset: chars,
+      parserVersion: BookParser.parserVersion,
+      bookVersion: book.version,
     );
     _saveTimer?.cancel();
     _saveTimer = Timer(_saveDebounce, flush);

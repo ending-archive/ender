@@ -25,6 +25,7 @@ class _LibraryPageState extends State<LibraryPage> {
   Future<int>? _storageUsage;
   final Map<int, bool?> _downloadedById = {};
   final Set<int> _downloadingBooks = {};
+  final Map<int, double?> _downloadProgressById = {};
 
   int _statusGeneration = 0;
 
@@ -146,9 +147,22 @@ class _LibraryPageState extends State<LibraryPage> {
     }
 
     _statusGeneration++;
-    setState(() => _downloadingBooks.add(book.id));
+    setState(() {
+      _downloadingBooks.add(book.id);
+      _downloadProgressById[book.id] = null;
+    });
     try {
-      await widget.dependencies.files.download(book);
+      await widget.dependencies.files.download(
+        book,
+        onProgress: (receivedBytes, totalBytes) {
+          if (!mounted) return;
+          final progress = totalBytes == null || totalBytes <= 0
+              ? null
+              : (receivedBytes / totalBytes).clamp(0.0, 1.0).toDouble();
+          if (_downloadProgressById[book.id] == progress) return;
+          setState(() => _downloadProgressById[book.id] = progress);
+        },
+      );
       if (!mounted) return;
       _statusGeneration++;
       setState(() => _downloadedById[book.id] = true);
@@ -161,7 +175,12 @@ class _LibraryPageState extends State<LibraryPage> {
         SnackBar(content: Text('Could not download ${book.title}: $error')),
       );
     } finally {
-      if (mounted) setState(() => _downloadingBooks.remove(book.id));
+      if (mounted) {
+        setState(() {
+          _downloadingBooks.remove(book.id);
+          _downloadProgressById.remove(book.id);
+        });
+      }
     }
   }
 
@@ -438,6 +457,7 @@ class _LibraryPageState extends State<LibraryPage> {
                   onTap: () => _openBook(book),
                   isDownloaded: _downloadedById[book.id],
                   isDownloading: _downloadingBooks.contains(book.id),
+                  downloadProgress: _downloadProgressById[book.id],
                   onDownload: () => _downloadBook(book),
                 );
               },

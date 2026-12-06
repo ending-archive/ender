@@ -1,6 +1,9 @@
-import 'package:http/http.dart' as http;
+import 'dart:io';
+
+import 'package:http/io_client.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/constants.dart';
 import '../data/repositories/book_file_service.dart';
 import '../data/repositories/book_repository.dart';
 import '../data/repositories/library_preferences_repository.dart';
@@ -25,7 +28,9 @@ class AppDependencies {
 
   static Future<AppDependencies> create() async {
     final prefs = await SharedPreferences.getInstance();
-    final client = http.Client();
+    final client = IOClient(
+      HttpClient()..connectionTimeout = AppConstants.httpConnectTimeout,
+    );
 
     return AppDependencies._(
       books: BookRepository(client: client, prefs: prefs),

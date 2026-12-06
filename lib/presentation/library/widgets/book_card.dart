@@ -12,6 +12,7 @@ class BookCard extends StatelessWidget {
     required this.onTap,
     required this.isDownloaded,
     required this.isDownloading,
+    required this.downloadProgress,
     required this.onDownload,
   });
 
@@ -20,6 +21,7 @@ class BookCard extends StatelessWidget {
   final VoidCallback onTap;
   final bool? isDownloaded;
   final bool isDownloading;
+  final double? downloadProgress;
   final VoidCallback onDownload;
 
   @override
@@ -90,6 +92,7 @@ class BookCard extends StatelessWidget {
                 child: _DownloadControl(
                   isDownloaded: isDownloaded,
                   isDownloading: isDownloading,
+                  progress: downloadProgress,
                   onDownload: onDownload,
                 ),
               )
@@ -187,23 +190,31 @@ class _DownloadControl extends StatelessWidget {
   const _DownloadControl({
     required this.isDownloaded,
     required this.isDownloading,
+    required this.progress,
     required this.onDownload,
   });
 
   final bool? isDownloaded;
   final bool isDownloading;
+  final double? progress;
   final VoidCallback onDownload;
 
   @override
   Widget build(BuildContext context) {
+    final currentProgress = progress;
     if (isDownloading || isDownloaded == null) {
       return Semantics(
-        label: isDownloading ? 'Downloading book' : 'Checking download status',
-        child: const SizedBox(
+        label: isDownloading
+            ? currentProgress == null
+                  ? 'Downloading book'
+                  : 'Downloading book: ${(currentProgress * 100).round()}%'
+            : 'Checking download status',
+        child: SizedBox(
           width: 40,
           height: 40,
           child: Center(
             child: CircularProgressIndicator(
+              value: isDownloading ? progress : null,
               strokeWidth: 2,
               constraints: BoxConstraints.tightFor(width: 20, height: 20),
             ),
