@@ -7,7 +7,6 @@ import 'app/app_dependencies.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Central place to plug in crash reporting (Crashlytics, Sentry, ...).
   FlutterError.onError = (details) {
     FlutterError.presentError(details);
   };

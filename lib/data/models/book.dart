@@ -37,6 +37,7 @@ class Book {
     required this.added,
     required this.fileUrl,
     this.coverUrl,
+    this.version,
   });
 
   final int id;
@@ -45,8 +46,11 @@ class Book {
   final String added;
   final Uri fileUrl;
   final Uri? coverUrl;
+  final String? version;
 
   BookFormat get format => BookFormat.fromPath(fileUrl.path);
+
+  bool get isSupported => format != BookFormat.unsupported;
 
   DateTime? get addedDate => DateTime.tryParse(added);
 
@@ -78,10 +82,17 @@ class Book {
       coverUrl: cover is String && cover.trim().isNotEmpty
           ? baseUri.resolve(cover.trim())
           : null,
+      version: _version(json['version']),
     );
   }
 
   static String _string(Object? value, {String fallback = ''}) {
     return value is String && value.trim().isNotEmpty ? value.trim() : fallback;
+  }
+
+  static String? _version(Object? value) {
+    if (value is String && value.trim().isNotEmpty) return value.trim();
+    if (value is num) return value.toString();
+    return null;
   }
 }

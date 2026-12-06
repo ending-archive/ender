@@ -56,7 +56,22 @@ class _LibraryPageState extends State<LibraryPage> {
     });
   }
 
+  void _showUnsupported(Book book) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          '${book.title} is in a format that is not supported yet.',
+        ),
+      ),
+    );
+  }
+
   Future<void> _openBook(Book book) async {
+    if (!book.isSupported) {
+      _showUnsupported(book);
+      return;
+    }
+
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) =>
@@ -75,7 +90,9 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   Future<void> _refreshDownloadStatuses() async {
-    final books = _controller.catalogBooks;
+    final books = _controller.catalogBooks
+        .where((book) => book.isSupported)
+        .toList();
     if (books.isEmpty || !mounted) return;
     final generation = ++_statusGeneration;
 
@@ -119,12 +136,16 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   Future<void> _downloadBook(Book book) async {
+    if (!book.isSupported) {
+      _showUnsupported(book);
+      return;
+    }
     if (_downloadingBooks.contains(book.id) ||
         _downloadedById[book.id] == true) {
       return;
     }
 
-    _statusGeneration++; 
+    _statusGeneration++;
     setState(() => _downloadingBooks.add(book.id));
     try {
       await widget.dependencies.files.download(book);
@@ -193,7 +214,7 @@ class _LibraryPageState extends State<LibraryPage> {
       _refreshStorageUsage();
       setState(() {
         for (final book in _controller.catalogBooks) {
-          _downloadedById[book.id] = false;
+          if (book.isSupported) _downloadedById[book.id] = false;
         }
       });
       _scaffoldKey.currentState?.closeDrawer();
@@ -233,7 +254,16 @@ class _LibraryPageState extends State<LibraryPage> {
                   textInputAction: TextInputAction.search,
                   onChanged: _controller.setSearchQuery,
                 )
-              : const Text('ENDER'),
+              : Row(
+                  children: [
+                    Icon(
+                      Icons.auto_stories_rounded,
+                      color: Theme.of(context).colorScheme.onSurface,
+                    ),
+                    const SizedBox(width: 8),
+                    const Text('Ender'),
+                  ],
+                ),
           actions: [
             PopupMenuButton<LibrarySortOrder>(
               tooltip: 'Sort library',

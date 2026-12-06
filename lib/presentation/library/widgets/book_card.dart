@@ -83,15 +83,18 @@ class BookCard extends StatelessWidget {
                   ),
                 ),
               ),
-            Positioned(
-              top: 6,
-              right: 6,
-              child: _DownloadControl(
-                isDownloaded: isDownloaded,
-                isDownloading: isDownloading,
-                onDownload: onDownload,
-              ),
-            ),
+            if (book.isSupported)
+              Positioned(
+                top: 6,
+                right: 6,
+                child: _DownloadControl(
+                  isDownloaded: isDownloaded,
+                  isDownloading: isDownloading,
+                  onDownload: onDownload,
+                ),
+              )
+            else
+              const Positioned(top: 10, right: 10, child: _UnsupportedBadge()),
             Positioned(
               left: 12,
               right: 12,
@@ -140,6 +143,40 @@ class BookCard extends StatelessWidget {
                 child: LinearProgressIndicator(value: percent, minHeight: 3),
               ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _UnsupportedBadge extends StatelessWidget {
+  const _UnsupportedBadge();
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: 'Unsupported format',
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: Colors.black54,
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.block_rounded, size: 14, color: Colors.white),
+              const SizedBox(width: 4),
+              Text(
+                'Unsupported',
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

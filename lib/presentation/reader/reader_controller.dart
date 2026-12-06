@@ -38,6 +38,22 @@ class ReaderStatusInfo {
   int get hashCode => Object.hash(percent, chapterTitle);
 }
 
+@visibleForTesting
+int blockIndexAtChar(List<Block> blocks, int char) {
+  if (blocks.isEmpty) return 0;
+  var lo = 0;
+  var hi = blocks.length - 1;
+  while (lo < hi) {
+    final mid = (lo + hi + 1) >> 1;
+    if (blocks[mid].startChar <= char) {
+      lo = mid;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return lo;
+}
+
 class ReaderController extends SafeChangeNotifier {
   ReaderController({
     required this.book,
@@ -111,34 +127,67 @@ class ReaderController extends SafeChangeNotifier {
 
   void _restoreSavedProgress(ParsedBook parsed) {
     final saved = _progress.get(book.id);
-    if (saved == null) return;
+    if (saved == null || parsed.blocks.isEmpty) return;
 
-    final index = saved.blockIndex.clamp(0, parsed.blocks.length - 1).toInt();
-    _initialAnchor = ReadingAnchor(index, saved.innerFraction);
-    _currentAnchor = _initialAnchor;
+    final anchor = _anchorFor(parsed, saved);
+    _initialAnchor = anchor;
+    _currentAnchor = anchor;
     statusInfo.value = ReaderStatusInfo(
       percent: saved.percent,
-      chapterTitle: _chapterTitleAt(parsed, index),
+      chapterTitle: _chapterTitleAt(parsed, anchor.blockIndex),
     );
   }
 
-  void onPositionChanged(ReadingAnchor anchor, {required bool atEnd}) {
+  ReadingAnchor _anchorFor(ParsedBook parsed, ReadingProgress saved) {
+    final blocks = parsed.blocks;
+    final total = parsed.totalChars;
+    final offset =
+        saved.charOffset ??
+        (total > 0 ? (saved.percent * total).round() : null);
+
+    if (offset == null) {
+      final index = saved.blockIndex.clamp(0, blocks.length - 1).toInt();
+      return ReadingAnchor(index, saved.innerFraction);
+    }
+
+    final index = blockIndexAtChar(blocks, offset);
+    final block = blocks[index];
+    final inner = block.length > 0
+        ? ((offset - block.startChar) / block.length).clamp(0.0, 1.0).toDouble()
+        : 0.0;
+    return ReadingAnchor(index, inner);
+  }
+
+  void onPositionChanged(
+    ReadingAnchor anchor, {
+    required bool atEnd,
+    bool persist = true,
+  }) {
     if (isDisposed) return;
     final parsed = _parsed;
     if (parsed == null || anchor.blockIndex >= parsed.blocks.length) return;
 
     _currentAnchor = anchor;
-    final percent = atEnd ? 1.0 : _percentFor(parsed, anchor);
+
+    final total = parsed.totalChars;
+    final chars = atEnd ? total : _charOffsetFor(parsed, anchor);
+    final percent = total == 0
+        ? 0.0
+        : (chars / total).clamp(0.0, 1.0).toDouble();
+
     statusInfo.value = ReaderStatusInfo(
       percent: percent,
       chapterTitle: _chapterTitleAt(parsed, anchor.blockIndex),
     );
+
+    if (!persist) return;
 
     _pendingSave = ReadingProgress(
       blockIndex: anchor.blockIndex,
       innerFraction: anchor.innerFraction,
       percent: percent,
       updatedAt: DateTime.now(),
+      charOffset: chars,
     );
     _saveTimer?.cancel();
     _saveTimer = Timer(_saveDebounce, flush);
@@ -159,11 +208,9 @@ class ReaderController extends SafeChangeNotifier {
     return _tocIndexAt(parsed, anchor.blockIndex);
   }
 
-  double _percentFor(ParsedBook parsed, ReadingAnchor anchor) {
-    if (parsed.totalChars == 0) return 0;
+  int _charOffsetFor(ParsedBook parsed, ReadingAnchor anchor) {
     final block = parsed.blocks[anchor.blockIndex];
-    final chars = block.startChar + anchor.innerFraction * block.length;
-    return (chars / parsed.totalChars).clamp(0.0, 1.0).toDouble();
+    return (block.startChar + anchor.innerFraction * block.length).round();
   }
 
   int _tocIndexAt(ParsedBook parsed, int blockIndex) {

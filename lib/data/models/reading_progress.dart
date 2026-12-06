@@ -9,6 +9,7 @@ class ReadingProgress {
     required this.innerFraction,
     required this.percent,
     required this.updatedAt,
+    this.charOffset,
   });
 
   final int blockIndex;
@@ -16,20 +17,24 @@ class ReadingProgress {
   final double percent;
   final DateTime updatedAt;
 
+  final int? charOffset;
+
   bool get isFinished => percent >= 0.995;
 
   Map<String, dynamic> toJson() => {
-        'blockIndex': blockIndex,
-        'inner': innerFraction,
-        'percent': percent,
-        'updatedAt': updatedAt.millisecondsSinceEpoch,
-      };
+    'blockIndex': blockIndex,
+    'inner': innerFraction,
+    'percent': percent,
+    'updatedAt': updatedAt.millisecondsSinceEpoch,
+    if (charOffset != null) 'char': charOffset,
+  };
 
   static ReadingProgress? tryFromJson(Object? json) {
     if (json is! Map) return null;
     final index = json['blockIndex'];
     if (index is! int || index < 0) return null;
     final timestamp = json['updatedAt'];
+    final char = json['char'];
 
     return ReadingProgress(
       blockIndex: index,
@@ -38,6 +43,9 @@ class ReadingProgress {
       updatedAt: DateTime.fromMillisecondsSinceEpoch(
         timestamp is int ? timestamp : 0,
       ),
+      charOffset: char is num && char.isFinite && char >= 0
+          ? char.toInt()
+          : null,
     );
   }
 

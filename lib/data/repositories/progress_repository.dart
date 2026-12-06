@@ -9,10 +9,14 @@ class ProgressRepository {
 
   final SharedPreferences _prefs;
 
-  static String _key(int bookId) => 'reading_progress_v1_$bookId';
+  static String _key(int bookId) => 'reading_progress_v2_$bookId';
+  static String _legacyKey(int bookId) => 'reading_progress_v1_$bookId';
 
-  ReadingProgress? get(int bookId) {
-    final raw = _prefs.getString(_key(bookId));
+  ReadingProgress? get(int bookId) =>
+      _read(_key(bookId)) ?? _read(_legacyKey(bookId));
+
+  ReadingProgress? _read(String key) {
+    final raw = _prefs.getString(key);
     if (raw == null) return null;
     try {
       return ReadingProgress.tryFromJson(jsonDecode(raw));
@@ -21,9 +25,16 @@ class ProgressRepository {
     }
   }
 
-  Future<void> save(int bookId, ReadingProgress progress) {
-    return _prefs.setString(_key(bookId), jsonEncode(progress.toJson()));
+  Future<void> save(int bookId, ReadingProgress progress) async {
+    final saved = await _prefs.setString(
+      _key(bookId),
+      jsonEncode(progress.toJson()),
+    );
+    if (saved) await _prefs.remove(_legacyKey(bookId));
   }
 
-  Future<void> clear(int bookId) => _prefs.remove(_key(bookId));
+  Future<void> clear(int bookId) async {
+    await _prefs.remove(_key(bookId));
+    await _prefs.remove(_legacyKey(bookId));
+  }
 }

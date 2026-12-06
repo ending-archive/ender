@@ -53,7 +53,31 @@ class BookFileService {
     final temp = File('${file.path}$_partialSuffix');
     await temp.writeAsBytes(bytes, flush: true);
     await temp.rename(file.path);
+    await _deleteStaleVariants(book, file);
     return file;
+  }
+
+  Future<void> _deleteStaleVariants(Book book, File current) async {
+    try {
+      final prefix = '${book.id}_';
+      final currentName = current.uri.pathSegments.last;
+
+      await for (final entity in current.parent.list(followLinks: false)) {
+        if (entity is! File) continue;
+        final name = entity.uri.pathSegments.last;
+        if (!name.startsWith(prefix)) continue;
+        if (name == currentName || name == '$currentName$_partialSuffix') {
+          continue;
+        }
+        try {
+          await entity.delete();
+        } on FileSystemException {
+          // Already gone or locked; the next download will retry the cleanup.
+        }
+      }
+    } on Object {
+      // Cleanup is best-effort; the fresh download is already valid.
+    }
   }
 
   Future<void> evict(Book book) async {
@@ -124,9 +148,14 @@ class BookFileService {
     final name = book.fileUrl.pathSegments.isEmpty
         ? 'book'
         : book.fileUrl.pathSegments.last;
-    final safeName = name.replaceAll(RegExp(r'[^\w.\-]'), '_');
-    return File('${directory.path}/${book.id}_$safeName');
+    final safeName = _sanitize(name);
+    final version = book.version;
+    final versionTag = version == null ? '' : 'v${_sanitize(version)}_';
+    return File('${directory.path}/${book.id}_$versionTag$safeName');
   }
+
+  static String _sanitize(String value) =>
+      value.replaceAll(RegExp(r'[^\w.\-]'), '_');
 
   Future<Directory> _booksDirectory({bool create = false}) async {
     final root = await getApplicationSupportDirectory();

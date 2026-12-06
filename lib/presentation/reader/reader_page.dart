@@ -1,8 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/gestures.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 
 import '../../app/app_dependencies.dart';
@@ -43,8 +44,14 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   Offset? _tapStartPosition;
   Duration? _tapStartTime;
   bool _tapMoved = false;
+
   bool _isRestoring = false;
   bool _initialRestoreScheduled = false;
+
+  int _restoreToken = 0;
+
+  bool _hasInteracted = false;
+
   late (ReaderFont, double, double, ReaderAlignment) _layoutKey;
 
   @override
@@ -59,6 +66,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       files: widget.dependencies.files,
       progress: widget.dependencies.progress,
     );
+    _controller.addListener(_onControllerChanged);
     unawaited(_controller.load());
 
     _positionsListener.itemPositions.addListener(_onPositionsChanged);
@@ -70,6 +78,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _settings.removeListener(_onSettingsChanged);
     _positionsListener.itemPositions.removeListener(_onPositionsChanged);
+    _controller.removeListener(_onControllerChanged);
     _controller.dispose();
     super.dispose();
   }
@@ -82,6 +91,12 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   (ReaderFont, double, double, ReaderAlignment) _currentLayoutKey() {
     final s = _settings.settings;
     return (s.font, s.fontSize, s.lineHeight, s.alignment);
+  }
+
+  // -- Controller events ----------------------------------------------------
+
+  void _onControllerChanged() {
+    if (_controller.status == ReaderStatus.ready) _scheduleInitialRestore();
   }
 
   // -- Position tracking ----------------------------------------------------
@@ -115,16 +130,20 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     _controller.onPositionChanged(
       ReadingAnchor(first.index, inner),
       atEnd: atEnd,
+      persist: _hasInteracted,
     );
   }
 
   // -- Position restoring ---------------------------------------------------
 
   void _restoreAnchor(ReadingAnchor anchor) {
+    final token = ++_restoreToken;
     _isRestoring = true;
     var attempts = 0;
 
     void attempt() {
+      if (token != _restoreToken) return;
+
       ItemPosition? item;
       for (final position in _positionsListener.itemPositions.value) {
         if (position.index == anchor.blockIndex) {
@@ -165,6 +184,14 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     WidgetsBinding.instance.scheduleFrame();
   }
 
+  void _scheduleInitialRestore() {
+    if (_initialRestoreScheduled) return;
+    _initialRestoreScheduled = true;
+
+    final anchor = _controller.initialAnchor;
+    if (anchor != null && anchor.innerFraction > 0) _restoreAnchor(anchor);
+  }
+
   void _onSettingsChanged() {
     final key = _currentLayoutKey();
     if (key == _layoutKey) return;
@@ -185,11 +212,19 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       context,
       entries: parsed.toc,
       currentIndex: _controller.currentTocIndex,
-      onSelected: (entry) => _scrollController.jumpTo(index: entry.blockIndex),
+      onSelected: (entry) {
+        _hasInteracted = true;
+        _scrollController.jumpTo(index: entry.blockIndex);
+      },
     );
   }
 
   void _openSettings() => showReaderSettingsSheet(context, _settings);
+
+  bool _onUserScroll(UserScrollNotification notification) {
+    if (notification.direction != ScrollDirection.idle) _hasInteracted = true;
+    return false;
+  }
 
   void _onReaderPointerDown(PointerDownEvent event) {
     if (event.buttons != kPrimaryButton) return;
@@ -266,11 +301,14 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                           : const Offset(0, -1),
                       duration: _appBarAnimationDuration,
                       curve: Curves.easeInOut,
-                      child: SafeArea(
-                        bottom: false,
-                        child: SizedBox(
-                          height: kToolbarHeight,
-                          child: _buildAppBar(palette),
+                      child: ColoredBox(
+                        color: palette.background,
+                        child: SafeArea(
+                          bottom: false,
+                          child: SizedBox(
+                            height: kToolbarHeight,
+                            child: _buildAppBar(palette),
+                          ),
                         ),
                       ),
                     ),
@@ -333,58 +371,50 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
 
       case ReaderStatus.ready:
         final parsed = _controller.parsed!;
-        _scheduleInitialRestore();
 
-        return Column(
-          children: [
-            AnimatedContainer(
-              duration: _appBarAnimationDuration,
-              curve: Curves.easeInOut,
-              height:
-                  MediaQuery.paddingOf(context).top +
-                  (_isAppBarVisible ? kToolbarHeight : 0),
-            ),
-            Expanded(
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: _maxContentWidth),
-                  child: Listener(
-                    behavior: HitTestBehavior.translucent,
-                    onPointerDown: _onReaderPointerDown,
-                    onPointerMove: _onReaderPointerMove,
-                    onPointerUp: _onReaderPointerUp,
-                    onPointerCancel: _onReaderPointerCancel,
-                    child: SelectionArea(
-                      child: ScrollablePositionedList.builder(
-                        itemCount: parsed.blocks.length,
-                        itemScrollController: _scrollController,
-                        itemPositionsListener: _positionsListener,
-                        initialScrollIndex:
-                            _controller.initialAnchor?.blockIndex ?? 0,
-                        itemBuilder: (context, index) =>
-                            _buildItem(parsed, index, settings, palette),
+        return Padding(
+          padding: EdgeInsets.only(top: MediaQuery.paddingOf(context).top),
+          child: Column(
+            children: [
+              Expanded(
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      maxWidth: _maxContentWidth,
+                    ),
+                    child: Listener(
+                      behavior: HitTestBehavior.translucent,
+                      onPointerDown: _onReaderPointerDown,
+                      onPointerMove: _onReaderPointerMove,
+                      onPointerUp: _onReaderPointerUp,
+                      onPointerCancel: _onReaderPointerCancel,
+                      child: NotificationListener<UserScrollNotification>(
+                        onNotification: _onUserScroll,
+                        child: SelectionArea(
+                          child: ScrollablePositionedList.builder(
+                            itemCount: parsed.blocks.length,
+                            itemScrollController: _scrollController,
+                            itemPositionsListener: _positionsListener,
+                            initialScrollIndex:
+                                _controller.initialAnchor?.blockIndex ?? 0,
+                            itemBuilder: (context, index) =>
+                                _buildItem(parsed, index, settings, palette),
+                          ),
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
-            ValueListenableBuilder<ReaderStatusInfo>(
-              valueListenable: _controller.statusInfo,
-              builder: (context, info, _) =>
-                  _ReaderFooter(info: info, palette: palette),
-            ),
-          ],
+              ValueListenableBuilder<ReaderStatusInfo>(
+                valueListenable: _controller.statusInfo,
+                builder: (context, info, _) =>
+                    _ReaderFooter(info: info, palette: palette),
+              ),
+            ],
+          ),
         );
     }
-  }
-
-  void _scheduleInitialRestore() {
-    if (_initialRestoreScheduled) return;
-    _initialRestoreScheduled = true;
-
-    final anchor = _controller.initialAnchor;
-    if (anchor != null && anchor.innerFraction > 0) _restoreAnchor(anchor);
   }
 
   Widget _buildItem(
@@ -397,7 +427,12 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     final isLast = index == parsed.blocks.length - 1;
 
     return Padding(
-      padding: EdgeInsets.fromLTRB(20, isFirst ? 16 : 0, 20, isLast ? 64 : 0),
+      padding: EdgeInsets.fromLTRB(
+        20,
+        isFirst ? kToolbarHeight + 16 : 0,
+        20,
+        isLast ? 64 : 0,
+      ),
       child: BlockView(
         block: parsed.blocks[index],
         settings: settings,
