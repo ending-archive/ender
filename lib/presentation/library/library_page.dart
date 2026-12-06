@@ -420,7 +420,7 @@ class _LibraryPageState extends State<LibraryPage> {
             hasScrollBody: false,
             child: _ErrorView(
               message: controller.errorMessage ?? 'Something went wrong.',
-              onRetry: controller.load,
+              onRetry: _loadLibrary,
             ),
           )
         else if (!hasBooks)

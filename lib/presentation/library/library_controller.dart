@@ -45,9 +45,13 @@ class LibraryController extends SafeChangeNotifier {
   bool _isLoading = false;
   String _searchQuery = '';
   LibrarySortOrder _sortOrder = LibrarySortOrder.newestFirst;
+  List<Book>? _cachedBooks;
 
   LibraryStatus get status => _status;
   List<Book> get books {
+    final cachedBooks = _cachedBooks;
+    if (cachedBooks != null) return cachedBooks;
+
     final query = _searchQuery.trim().toLowerCase();
     final filtered = _items.where((book) {
       return query.isEmpty ||
@@ -90,6 +94,7 @@ class LibraryController extends SafeChangeNotifier {
       }
       return originalOrder[a.id]!.compareTo(originalOrder[b.id]!);
     });
+    _cachedBooks = filtered;
     return filtered;
   }
 
@@ -105,6 +110,7 @@ class LibraryController extends SafeChangeNotifier {
   void setSearchQuery(String query) {
     if (_searchQuery == query) return;
     _searchQuery = query;
+    _invalidateBooksCache();
     notifyListeners();
   }
 
@@ -112,11 +118,13 @@ class LibraryController extends SafeChangeNotifier {
     if (_sortOrder == order) return;
     final previousOrder = _sortOrder;
     _sortOrder = order;
+    _invalidateBooksCache();
     notifyListeners();
     try {
       await _preferences.saveSortOrder(order.name);
     } on Object {
       _sortOrder = previousOrder;
+      _invalidateBooksCache();
       notifyListeners();
       rethrow;
     }
@@ -134,6 +142,7 @@ class LibraryController extends SafeChangeNotifier {
     try {
       final result = await _books.fetchBooks();
       _items = result.books;
+      _invalidateBooksCache();
       _isOffline = result.fromCache;
       _errorMessage = null;
       _status = LibraryStatus.ready;
@@ -164,7 +173,10 @@ class LibraryController extends SafeChangeNotifier {
       if (progress != null) map[book.id] = progress;
     }
     _progressById = map;
+    _invalidateBooksCache();
   }
+
+  void _invalidateBooksCache() => _cachedBooks = null;
 
   int _compareDates(DateTime? a, DateTime? b, {bool descending = false}) {
     if (a == null || b == null) {

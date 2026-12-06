@@ -24,10 +24,10 @@ class ProgressRepository {
   }
 
   Future<void> save(int bookId, ReadingProgress progress) async {
-    await _prefs.setString(_key(bookId), jsonEncode(progress.toJson()));
-  }
-
-  Future<void> clear(int bookId) async {
-    await _prefs.remove(_key(bookId));
+    final saved = await _prefs.setString(
+      _key(bookId),
+      jsonEncode(progress.toJson()),
+    );
+    if (!saved) throw StateError('Could not save reading progress.');
   }
 }

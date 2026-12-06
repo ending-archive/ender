@@ -22,6 +22,20 @@ class _ReaderSettingsSheet extends StatelessWidget {
 
   final SettingsController controller;
 
+  Future<void> _saveSettings(
+    BuildContext context,
+    ReaderSettings settings,
+  ) async {
+    try {
+      await controller.update(settings);
+    } on Object catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not save reading settings: $error')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -52,8 +66,10 @@ class _ReaderSettingsSheet extends StatelessWidget {
                         child: _ThemeChip(
                           mode: mode,
                           selected: settings.theme == mode,
-                          onTap: () =>
-                              controller.update(settings.copyWith(theme: mode)),
+                          onTap: () => _saveSettings(
+                            context,
+                            settings.copyWith(theme: mode),
+                          ),
                         ),
                       ),
                     ),
@@ -76,8 +92,10 @@ class _ReaderSettingsSheet extends StatelessWidget {
                       ),
                   ],
                   selected: {settings.font},
-                  onSelectionChanged: (value) =>
-                      controller.update(settings.copyWith(font: value.first)),
+                  onSelectionChanged: (value) => _saveSettings(
+                    context,
+                    settings.copyWith(font: value.first),
+                  ),
                 ),
               ),
               const SizedBox(height: 20),
@@ -95,7 +113,8 @@ class _ReaderSettingsSheet extends StatelessWidget {
                       ),
                   ],
                   selected: {settings.alignment},
-                  onSelectionChanged: (value) => controller.update(
+                  onSelectionChanged: (value) => _saveSettings(
+                    context,
                     settings.copyWith(alignment: value.first),
                   ),
                 ),
@@ -105,7 +124,8 @@ class _ReaderSettingsSheet extends StatelessWidget {
                 label: 'Text size',
                 value: settings.fontSize.round().toString(),
                 onDecrease: settings.fontSize > ReaderSettings.minFontSize
-                    ? () => controller.update(
+                    ? () => _saveSettings(
+                        context,
                         settings.copyWith(
                           fontSize:
                               settings.fontSize - ReaderSettings.fontSizeStep,
@@ -113,7 +133,8 @@ class _ReaderSettingsSheet extends StatelessWidget {
                       )
                     : null,
                 onIncrease: settings.fontSize < ReaderSettings.maxFontSize
-                    ? () => controller.update(
+                    ? () => _saveSettings(
+                        context,
                         settings.copyWith(
                           fontSize:
                               settings.fontSize + ReaderSettings.fontSizeStep,
@@ -126,7 +147,8 @@ class _ReaderSettingsSheet extends StatelessWidget {
                 label: 'Line height',
                 value: settings.lineHeight.toStringAsFixed(1),
                 onDecrease: settings.lineHeight > ReaderSettings.minLineHeight
-                    ? () => controller.update(
+                    ? () => _saveSettings(
+                        context,
                         settings.copyWith(
                           lineHeight:
                               settings.lineHeight -
@@ -135,7 +157,8 @@ class _ReaderSettingsSheet extends StatelessWidget {
                       )
                     : null,
                 onIncrease: settings.lineHeight < ReaderSettings.maxLineHeight
-                    ? () => controller.update(
+                    ? () => _saveSettings(
+                        context,
                         settings.copyWith(
                           lineHeight:
                               settings.lineHeight +
@@ -148,7 +171,9 @@ class _ReaderSettingsSheet extends StatelessWidget {
               SizedBox(
                 width: double.infinity,
                 child: OutlinedButton.icon(
-                  onPressed: settings.isDefault ? null : controller.reset,
+                  onPressed: settings.isDefault
+                      ? null
+                      : () => _saveSettings(context, ReaderSettings.defaults),
                   icon: const Icon(Icons.restart_alt_rounded),
                   label: const Text('Reset to default'),
                 ),

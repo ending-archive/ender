@@ -214,7 +214,16 @@ class ReaderController extends SafeChangeNotifier {
     final pending = _pendingSave;
     if (pending == null) return;
     _pendingSave = null;
-    unawaited(_progress.save(book.id, pending));
+    unawaited(_saveProgress(pending));
+  }
+
+  Future<void> _saveProgress(ReadingProgress progress) async {
+    try {
+      await _progress.save(book.id, progress);
+    } on Object catch (error, stackTrace) {
+      debugPrint('Could not save reading progress for book ${book.id}: $error');
+      debugPrintStack(stackTrace: stackTrace);
+    }
   }
 
   int get currentTocIndex {

@@ -25,7 +25,8 @@ class SettingsRepository {
     return ReaderSettings.defaults;
   }
 
-  Future<void> save(ReaderSettings settings) {
-    return _prefs.setString(_key, jsonEncode(settings.toJson()));
+  Future<void> save(ReaderSettings settings) async {
+    final saved = await _prefs.setString(_key, jsonEncode(settings.toJson()));
+    if (!saved) throw StateError('Could not save reader settings.');
   }
 }

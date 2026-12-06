@@ -15,6 +15,23 @@ Future<void> main() async {
     return true;
   };
 
-  final dependencies = await AppDependencies.create();
-  runApp(EnderApp(dependencies: dependencies));
+  try {
+    final deps = await AppDependencies.create();
+    runApp(EnderApp(dependencies: deps));
+  } catch (e, s) {
+    debugPrint('Startup failed: $e\n$s');
+    runApp(const _StartupErrorApp());
+  }
+}
+
+class _StartupErrorApp extends StatelessWidget {
+  const _StartupErrorApp();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Directionality(
+      textDirection: TextDirection.ltr,
+      child: Center(child: Text('Unable to start the app.')),
+    );
+  }
 }
