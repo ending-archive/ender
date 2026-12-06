@@ -35,9 +35,31 @@ class BookFileService {
     required int parserVersion,
   }) async {
     final cache = await _parsedCacheFile(book, parserVersion);
-    if (!await cache.exists()) return null;
+    if (await cache.exists()) {
+      final String raw;
+      try {
+        raw = utf8.decode(gzip.decode(await cache.readAsBytes()));
+      } on FormatException {
+        debugPrint('Ignoring malformed parsed-book cache: ${cache.path}');
+        return null;
+      }
+      return _decodeParsedBook(raw, cache);
+    }
 
-    final raw = await cache.readAsString();
+    final legacyCache = await _legacyParsedCacheFile(book, parserVersion);
+    if (!await legacyCache.exists()) return null;
+
+    final parsed = _decodeParsedBook(
+      await legacyCache.readAsString(),
+      legacyCache,
+    );
+    if (parsed != null) {
+      await saveParsedBook(book, parsed, parserVersion: parserVersion);
+    }
+    return parsed;
+  }
+
+  ParsedBook? _decodeParsedBook(String raw, File cache) {
     final ParsedBook? parsed;
     try {
       parsed = ParsedBook.tryFromJson(jsonDecode(raw));
@@ -57,14 +79,19 @@ class BookFileService {
     required int parserVersion,
   }) async {
     final cache = await _parsedCacheFile(book, parserVersion);
+    final legacyCache = await _legacyParsedCacheFile(book, parserVersion);
     await cache.parent.create(recursive: true);
     final temporary = File(
       '${cache.path}.$pid.${DateTime.now().microsecondsSinceEpoch}$_partialSuffix',
     );
     try {
-      await temporary.writeAsString(jsonEncode(parsed.toJson()), flush: true);
+      await temporary.writeAsBytes(
+        gzip.encode(utf8.encode(jsonEncode(parsed.toJson()))),
+        flush: true,
+      );
       if (await cache.exists()) await cache.delete();
       await temporary.rename(cache.path);
+      if (await legacyCache.exists()) await legacyCache.delete();
     } catch (error, stackTrace) {
       if (await temporary.exists()) await temporary.delete();
       Error.throwWithStackTrace(error, stackTrace);
@@ -260,6 +287,16 @@ class BookFileService {
   }
 
   Future<File> _parsedCacheFile(Book book, int parserVersion) async {
+    final directory = await _booksDirectory();
+    final versionKey = book.version == null
+        ? 'unversioned'
+        : 'v${Uri.encodeComponent(book.version!)}';
+    return File(
+      '${directory.path}/${book.id}_$versionKey.parsed-v$parserVersion.json.gz',
+    );
+  }
+
+  Future<File> _legacyParsedCacheFile(Book book, int parserVersion) async {
     final directory = await _booksDirectory();
     final versionKey = book.version == null
         ? 'unversioned'
